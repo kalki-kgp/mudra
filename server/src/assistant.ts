@@ -1,4 +1,4 @@
-import { addDays, balances, between, canBuy, month, pocket, total, weekday, type Entry, type Settings } from "./ledger.ts";
+import { addDays, balances, between, canBuy, month, pocket, total, weekday, type Entry, type Settings, type Verdict } from "./ledger.ts";
 import { CATEGORIES, type Category } from "./money.ts";
 import { chat, type Message } from "./sarvam.ts";
 import type { Engine } from "./understand.ts";
@@ -154,10 +154,12 @@ export function facts(p: Pick<Plan, "looks" | "buy">, entries: Entry[], settings
   return lines;
 }
 
-const DIGITS = "०१२३४५६७८९";
+/** The digits of Devanagari, Bengali, Gurmukhi, Gujarati, Odia, Tamil, Telugu, Kannada and Malayalam. */
+const INDIAN_DIGITS = /[०-९০-৯੦-੯૦-૯୦-୯௦-௯౦-౯೦-೯൦-൯]/g;
 /** Numbers in a text, whatever script or comma style they are written in. */
 export function numbers(text: string): number[] {
-  const latin = text.replace(/[०-९]/g, (d) => String(DIGITS.indexOf(d)));
+  // Unicode places all nine sets alike: zero is six after a multiple of sixteen.
+  const latin = text.replace(INDIAN_DIGITS, (d) => String((d.charCodeAt(0) % 16) - 6));
   return [...latin.matchAll(/\d[\d,]*(?:\.\d+)?/g)].map((m) => Number(m[0].replaceAll(",", "")));
 }
 
@@ -170,6 +172,8 @@ export function invented(answer: string, sources: string): number[] {
 export interface Answer {
   text: string;
   language: Language;
+  /** The sums behind "can I buy it", so they can be shown beside the answer. */
+  verdict: Verdict | null;
 }
 
 export async function answer(
@@ -194,7 +198,9 @@ ${known}`,
   for (const engine of [writer, writer, PLANNER]) {
     const text = (await chat(key, { ...engine, max_tokens: 400, messages })).content?.trim() ?? "";
     const wrong = invented(text, `${known}\n${question}`);
-    if (text && !wrong.length) return { text, language: p.language };
+    if (text && !wrong.length) {
+      return { text, language: p.language, verdict: p.buy ? canBuy(entries, settings, today, p.buy) : null };
+    }
     messages.push({ role: "assistant", content: text }, {
       role: "user",
       content: `${wrong.join(", ") || "That"} is not in the facts. Answer again using only numbers from the facts.`,

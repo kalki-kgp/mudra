@@ -10,11 +10,15 @@ const e = (day: string, over: Partial<Entry>): Entry => ({
 
 test("numbers are read in any script and comma style", () => {
   assert.deepEqual(numbers("₹1,25,000 आणि ₹२,५०० and 3.5"), [125000, 2500, 3.5]);
+  for (const text of ["₹১,২৯০", "₹੧,੨੯੦", "₹૧,૨૯૦", "₹୧,୨୯୦", "₹௧,௨௯௦", "₹౧,౨౯౦", "₹೧,೨೯೦", "₹൧,൨൯൦"]) {
+    assert.deepEqual(numbers(text), [1290], text);
+  }
 });
 
 test("a number that is not in the facts is caught", () => {
   assert.deepEqual(invented("तुम्ही ₹4,200 खर्च केले", "spent ₹4,200"), []);
   assert.deepEqual(invented("You spent ₹4,300", "spent ₹4,200"), [4300]);
+  assert.deepEqual(invented("আপনি ₹৪,৩০০ খরচ করেছেন", "spent ₹4,200"), [4300]);
   assert.deepEqual(invented("2 more days", "nothing"), []);
 });
 
