@@ -1,4 +1,4 @@
-import { answer, isLanguage, type Language } from "./assistant.ts";
+import { answer, isLanguage, type Answer, type Language } from "./assistant.ts";
 import { addDays, weekday, type Entry, type Settings } from "./ledger.ts";
 import { effect, type Effect } from "./money.ts";
 import { speak, transcribe } from "./sarvam.ts";
@@ -16,7 +16,7 @@ export interface Request {
 export type Reply =
   | { type: "nothing"; heard: string }
   | { type: "logged"; heard: string; entries: (Entry & { effect: Effect })[] }
-  | { type: "answer"; heard: string; text: string; language: Language };
+  | ({ type: "answer"; heard: string } & Answer);
 
 export class BadRequest extends Error {}
 
@@ -93,11 +93,19 @@ export const SPEAKERS: Record<Language, string> = {
   "pa-IN": "anand_pa_conversation", "od-IN": "rashmita_or_companion",
 };
 
-export async function say(key: string, body: unknown): Promise<Uint8Array<ArrayBuffer>> {
+export interface Speech {
+  text: string;
+  language: Language;
+}
+
+export function readSpeech(body: unknown): Speech {
   const { text, language } = (body ?? {}) as { text?: unknown; language?: unknown };
   if (typeof text !== "string" || !text.trim() || text.length > 600) throw new BadRequest("text is missing or too long");
   if (!isLanguage(language)) throw new BadRequest("language is not supported");
+  return { text, language };
+}
+
+export async function say(key: string, { text, language }: Speech): Promise<Uint8Array<ArrayBuffer>> {
   const audio = await speak(key, text, language, SPEAKERS[language]);
   return Uint8Array.from(atob(audio), (c) => c.charCodeAt(0));
 }
-
