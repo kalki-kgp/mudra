@@ -279,13 +279,14 @@ dialog input:user-invalid { border-color: var(--color-danger); }
 .main:active, .typed button:active, .dock:active { transform: translateY(1px); }
 
 @container book (max-width: 34rem) {
-  .bars tr { display: grid; grid-template-columns: minmax(0, 1fr) auto 5.5rem; align-items: baseline; }
+  .bars tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; }
   .bars tr > * { grid-row: 1; padding-block-end: 0; }
+  .bars tbody th { white-space: normal; overflow-wrap: anywhere; hyphens: auto; }
   .bars thead .track { display: none; }
-  .bars tbody .track { grid-row: 2; grid-column: 1 / -1; padding-block: var(--space-xs); }
+  .bars tbody .track { grid-row: 2; grid-column: 1 / span 3; padding-block: var(--space-xs); }
   .track > div { margin-inline-start: 0; }
   .bars tr > td + td, .bars tr > td + th { padding-inline-start: 0; }
-  .bars tr > .then { padding-inline-start: var(--space-s); }
+  .bars tr > .then { grid-column: 3; min-inline-size: 5.5rem; padding-inline-start: var(--space-s); }
 }
 @container book (min-width: 46rem) {
   .pair { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
