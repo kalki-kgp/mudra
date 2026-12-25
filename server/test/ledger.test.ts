@@ -51,4 +51,12 @@ test("yes, tight and no", () => {
   assert.equal(ask(3000, 0).daysOfSpending, 30);
 });
 
+test("paying back a loan the book never saw starts no debt the other way", () => {
+  assert.equal(balances([e("2026-12-01", { kind: "got_back", people: amit })]).size, 0);
+  assert.equal(balances([e("2026-12-01", { kind: "paid_back", people: amit })]).size, 0);
+  // Told in any order, and rounding up still counts.
+  const list = [e("2026-12-05", { kind: "got_back", amount: 500, people: amit }), e("2026-12-01", { kind: "lent", amount: 480, people: amit })];
+  assert.deepEqual([...balances(list)], [["Amit", -2000]]);
+});
+
 test("weekday", () => assert.equal(weekday("2026-12-22"), "Tuesday"));

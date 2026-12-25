@@ -77,8 +77,14 @@ extension [Entry] {
     /// Everyone with money still open, largest first.
     var balances: [Balance] {
         var sums: [String: Balance] = [:]
-        for debt in flatMap(\.effect.debts) {
-            sums[debt.name.lowercased(), default: Balance(name: debt.name, paise: 0)].paise += debt.paise
+        for entry in sorted(by: { ($0.day, $0.created) < ($1.day, $1.created) }) {
+            for debt in entry.effect.debts {
+                var sum = sums[debt.name.lowercased()] ?? Balance(name: debt.name, paise: 0)
+                // Paying back a loan the book never saw settles it. It doesn't start a debt the other way.
+                let unseen = (entry.kind == .gotBack && sum.paise <= 0) || (entry.kind == .paidBack && sum.paise >= 0)
+                if !unseen { sum.paise += debt.paise }
+                sums[debt.name.lowercased()] = sum
+            }
         }
         return sums.values.filter { $0.paise != 0 }
             .sorted { (abs($0.paise), $1.name) > (abs($1.paise), $0.name) }

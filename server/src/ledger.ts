@@ -48,11 +48,13 @@ export const between = (entries: Entry[], from: string, to: string) =>
 /** Paise per person. Above zero: they owe me. Settled people are left out. */
 export function balances(entries: Entry[]): Map<string, number> {
   const sums = new Map<string, { name: string; paise: number }>();
-  for (const e of entries) {
+  for (const e of [...entries].sort((a, b) => a.day.localeCompare(b.day))) {
     for (const d of effect({ ...e, days_ago: 0 }).debts) {
       const id = d.name.toLowerCase();
       const s = sums.get(id) ?? { name: d.name, paise: 0 };
-      s.paise += d.paise;
+      // Paying back a loan the book never saw settles it. It doesn't start a debt the other way.
+      const unseen = (e.kind === "got_back" && s.paise <= 0) || (e.kind === "paid_back" && s.paise >= 0);
+      if (!unseen) s.paise += d.paise;
       sums.set(id, s);
     }
   }
