@@ -1,6 +1,6 @@
 # Mudra
 
-A money book you talk to, in any of 11 Indian languages. Tell it what you spent, then ask before you buy.
+A money book you talk to, in any of 11 languages spoken in India. Tell it what you spent, then ask before you buy.
 
 **Try it: [mudra.krishnapaikine777.workers.dev](https://mudra.krishnapaikine777.workers.dev)**
 
