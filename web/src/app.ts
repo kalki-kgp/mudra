@@ -99,6 +99,8 @@ interface Asked {
 }
 
 class Refused extends Error {}
+const FAILED = "That didn't work. Try again.";
+const quote = (text: string) => `"${text.length > 60 ? `${text.slice(0, 57)}...` : text}"`;
 
 /** Stops listening and speaking. A sentence already on its way still lands in its book. */
 function leaveTurn(): void {
@@ -125,7 +127,7 @@ function explain(error: unknown): string {
       case "used_up_today": return "Mudra has used up today's Sarvam credits. It can listen again after midnight, India time. Until then you can add entries by hand.";
       case "your_share_is_used": return "You've used your share of today's Sarvam credits. You can talk to Mudra again after midnight, India time.";
       case "slow_down": case "busy": return "Too many at once. Try again in a minute.";
-      default: return "That didn't work. Try again.";
+      default: return FAILED;
     }
   }
   if (error instanceof DOMException) {
@@ -136,13 +138,15 @@ function explain(error: unknown): string {
     }
   }
   if (!navigator.onLine) return "You're offline. Mudra needs the internet to understand you.";
-  return "That didn't work. Try again.";
+  return FAILED;
 }
 
 async function take(getWords: (mine: Asked) => Promise<Blob | string | null>): Promise<void> {
   const mine: Asked = { into: which, cancel: new AbortController() };
   current = mine;
   const onScreen = () => mine === current;
+  /** What is waiting for a reply. If that fails out of sight, it has to be told. */
+  let waiting: string | null = null;
   try {
     const words = await getWords(mine);
     if (!onScreen() || !words) return;
@@ -154,7 +158,9 @@ async function take(getWords: (mine: Asked) => Promise<Blob | string | null>): P
     form.set("meta", JSON.stringify({ today: today(), entries, settings: asked.settings }));
     if (typeof words === "string") form.set("text", words);
     else form.set("audio", words, `speech.${{ "audio/mp4": "m4a", "audio/ogg": "ogg" }[words.type] ?? "webm"}`);
+    waiting = typeof words === "string" ? quote(words) : "Your earlier sentence";
     const reply = (await (await post("/api/listen", form, mine.cancel)).json()) as Reply;
+    waiting = null;
 
     if (reply.type === "logged") {
       const lines = reply.entries.map(line);
@@ -165,12 +171,12 @@ async function take(getWords: (mine: Asked) => Promise<Blob | string | null>): P
       change(mine.into, (b) => { b.entries.push(...lines); });
       if (onScreen()) show({ at: "logged", heard: reply.heard, entries: lines });
       else snack(`${lines.map((e) => `${e.title} ${rupees(shownPaise(e))}`).join(", ")} is in ${mine.into === "mine" ? "My book" : "the example book"}.`);
-    } else if (!onScreen()) {
-      return;
     } else if (reply.type === "nothing") {
-      show({ at: "message", text: reply.heard
-        ? `I heard "${reply.heard}", but no payment in rupees that I can write down.` : explain(new Silent()) });
-    } else {
+      const text = reply.heard
+        ? `I heard ${quote(reply.heard)}, but no payment in rupees that I can write down.` : explain(new Silent());
+      if (onScreen()) show({ at: "message", text });
+      else snack(text);
+    } else if (onScreen()) {
       show({ at: "answered", heard: reply.heard, text: reply.text, language: reply.language, verdict: reply.verdict });
       // The answer is already on screen, so a missing voice is not an error.
       const voice = await post("/api/say", JSON.stringify({ text: reply.text, language: reply.language }), mine.cancel, true)
@@ -181,7 +187,10 @@ async function take(getWords: (mine: Asked) => Promise<Blob | string | null>): P
       renderVoice();
     }
   } catch (error) {
-    if (onScreen()) show({ at: "message", text: explain(error) });
+    const why = explain(error);
+    const cancelled = error instanceof DOMException && error.name === "AbortError";
+    if (onScreen()) show({ at: "message", text: why });
+    else if (waiting && !cancelled) snack(`${waiting} didn't go through. ${why === FAILED ? "Try again." : why}`);
   }
 }
 
@@ -602,19 +611,20 @@ function openEditor(entry: Line | null): void {
   dialog.addEventListener("input", () => amount.setCustomValidity(""));
 }
 
-let snackTimer = 0;
+const MOST_NOTES = 3;
+/** Notes stack, so a late one never takes away an Undo. */
 function snack(text: string, undo?: () => void): void {
   const box = byId("snack");
-  const hide = () => box.replaceChildren();
-  clearTimeout(snackTimer);
-  box.replaceChildren(h("p", {}, text), ...(undo ? [h("button", {
+  const note = h("div", {}, h("p", {}, text), undo !== undefined && h("button", {
     type: "button",
     onclick: () => {
-      hide();
+      note.remove();
       undo();
     },
-  }, "Undo")] : []));
-  snackTimer = window.setTimeout(hide, 8_000);
+  }, "Undo"));
+  box.append(note);
+  if (box.children.length > MOST_NOTES) box.firstElementChild?.remove();
+  setTimeout(() => note.remove(), 8_000);
 }
 
 // Example sentences
