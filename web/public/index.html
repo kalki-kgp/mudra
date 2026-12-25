@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mudra, ask before you buy</title>
+<meta name="description" content="Say what you spent, lent or earned in any of 11 languages. Then ask Mudra if you can afford something.">
+<meta name="theme-color" content="#f3b13f" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#341d0c" media="(prefers-color-scheme: dark)">
+<meta property="og:title" content="Mudra, ask before you buy">
+<meta property="og:description" content="A money book you talk to, in any of 11 Indian languages.">
+<meta property="og:image" content="https://mudra.krishnapaikine777.workers.dev/icon-512.png">
+<link rel="icon" href="/icon-180.png">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="preload" href="/fonts/anek-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<main>
+  <section class="counter" id="counter" aria-label="Talk to Mudra">
+    <p class="wordmark">Mudra</p>
+
+    <div class="stage" id="stage" aria-live="polite"></div>
+
+    <button class="coin" id="coin" type="button" data-state="idle">
+      <span class="well" aria-hidden="true"><span class="disc"><span class="rim"><span>₹</span></span></span></span>
+      <span class="slot" id="coin-label">Speak</span>
+    </button>
+
+    <div class="samples" id="samples">
+      <p class="samples-head">
+        <label for="sample-language">Or press one of these to try it</label>
+        <select id="sample-language"></select>
+      </p>
+      <ul id="sample-list"></ul>
+    </div>
+
+    <form class="typed" id="typed">
+      <label class="unseen" for="typed-text">Type what you spent, or a question</label>
+      <input id="typed-text" type="text" maxlength="500" autocomplete="off" enterkeyhint="send" placeholder="Or type it here">
+      <button type="submit">Send</button>
+    </form>
+  </section>
+
+  <div class="book">
+    <header class="bookbar">
+      <fieldset class="switch">
+        <legend class="unseen">Which book</legend>
+        <label><input type="radio" name="book" value="example"><span>Example</span></label>
+        <label><input type="radio" name="book" value="mine"><span>My book</span></label>
+      </fieldset>
+      <button class="quiet" id="open-settings" type="button">Settings</button>
+    </header>
+    <p class="note" id="note"></p>
+
+    <section class="hand" id="hand" aria-label="Money in hand"></section>
+
+    <div class="pair">
+      <section aria-labelledby="people-title">
+        <h2 id="people-title">Who owes whom</h2>
+        <div id="people"></div>
+      </section>
+      <section aria-labelledby="spending-title">
+        <div class="titled">
+          <h2 id="spending-title">Where it went</h2>
+          <select id="month" aria-label="Month"></select>
+        </div>
+        <div id="spending"></div>
+      </section>
+    </div>
+
+    <section aria-labelledby="entries-title">
+      <div class="titled">
+        <h2 id="entries-title">Every entry</h2>
+        <button class="quiet" id="add" type="button">Add by hand</button>
+      </div>
+      <div id="entries"></div>
+    </section>
+
+    <footer>
+      <p>Your book is saved only in this browser. When you speak, your words and the parts of the book needed for an answer go to Sarvam's models, and Mudra's server keeps neither.</p>
+      <p>Saaras hears you, models on Sarvam's Token Factory understand you, Bulbul speaks. Plain code does every sum. <a href="https://github.com/kalki-kgp/mudra">Read the code on GitHub</a></p>
+    </footer>
+  </div>
+</main>
+
+<button class="dock" id="dock" type="button" hidden>Speak</button>
+<div class="snack" id="snack" role="status"></div>
+<dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+<noscript>Mudra needs JavaScript to listen and to keep your book.</noscript>
+</body>
+</html>

@@ -7,11 +7,13 @@
     "deploy": "wrangler deploy",
     "test": "node --test test/*.test.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p ../web",
-    "eval": "node evals/understand.ts"
+    "eval": "node evals/understand.ts",
+    "web": "node build-web.ts"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261217.1",
     "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
     "typescript": "^7.1.2",
     "wrangler": "^4.176.2"
   }
