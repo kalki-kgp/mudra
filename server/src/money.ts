@@ -10,6 +10,8 @@ export const KINDS = [
   "borrowed", // I took money I must return
   "got_back", // someone returned money they owed me
   "paid_back", // I returned money I owed
+  "owes_me", // someone owes me from before, no money moved now
+  "i_owe", // I owe someone from before, no money moved now
 ] as const;
 export type Kind = (typeof KINDS)[number];
 
@@ -120,5 +122,9 @@ export function effect(heard: Heard): Effect {
       return { ...none, in: total, debts: debt(who, -total) };
     case "paid_back":
       return { ...none, out: total, debts: debt(who, total) };
+    case "owes_me":
+      return { ...none, debts: debt(who, total) };
+    case "i_owe":
+      return { ...none, debts: debt(who, -total) };
   }
 }

@@ -13,5 +13,7 @@
   {"name":"lent","heard":{"kind":"lent","amount":2500,"people":[{"name":"Amit","share":null}]},"effect":{"out":250000,"in":0,"spend":0,"income":0,"debts":[{"name":"Amit","paise":250000}]}},
   {"name":"got back","heard":{"kind":"got_back","amount":2500,"people":[{"name":"Amit","share":null}]},"effect":{"out":0,"in":250000,"spend":0,"income":0,"debts":[{"name":"Amit","paise":-250000}]}},
   {"name":"borrowed","heard":{"kind":"borrowed","amount":1000,"people":[{"name":"Sagar","share":null}]},"effect":{"out":0,"in":100000,"spend":0,"income":0,"debts":[{"name":"Sagar","paise":-100000}]}},
-  {"name":"paid back","heard":{"kind":"paid_back","amount":1000,"people":[{"name":"Sagar","share":null}]},"effect":{"out":100000,"in":0,"spend":0,"income":0,"debts":[{"name":"Sagar","paise":100000}]}}
+  {"name":"paid back","heard":{"kind":"paid_back","amount":1000,"people":[{"name":"Sagar","share":null}]},"effect":{"out":100000,"in":0,"spend":0,"income":0,"debts":[{"name":"Sagar","paise":100000}]}},
+  {"name":"owes me from before","heard":{"kind":"owes_me","amount":700,"people":[{"name":"Amit","share":null}]},"effect":{"out":0,"in":0,"spend":0,"income":0,"debts":[{"name":"Amit","paise":70000}]}},
+  {"name":"I owe from before","heard":{"kind":"i_owe","amount":300,"people":[{"name":"Sagar","share":null}]},"effect":{"out":0,"in":0,"spend":0,"income":0,"debts":[{"name":"Sagar","paise":-30000}]}}
 ]

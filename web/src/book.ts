@@ -12,6 +12,7 @@ export interface Book {
 export const KIND_NAMES: Record<Kind, string> = {
   spent: "Spent", received: "Received", split: "I paid, others owe me", they_paid: "They paid, I owe",
   lent: "Lent", borrowed: "Borrowed", got_back: "Got back", paid_back: "Paid back",
+  owes_me: "They owe me", i_owe: "I owe them",
 };
 /** Kinds that mean nothing without another person. */
 export const needsPerson = (kind: Kind) => kind !== "spent" && kind !== "received";
@@ -70,6 +71,8 @@ export function detail(e: Entry): string | null {
     case "borrowed": return `Borrowed from ${names}`;
     case "got_back": return `${names} paid you back`;
     case "paid_back": return `Paid back to ${names}`;
+    case "owes_me": return `${names} ${names === "Friends" ? "owe" : "owes"} you from before`;
+    case "i_owe": return `You owe ${names} from before`;
     default: return null;
   }
 }

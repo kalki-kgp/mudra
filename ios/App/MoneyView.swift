@@ -98,7 +98,8 @@ struct EntryRow: View {
     private var amount: String {
         let e = entry.effect
         if e.in > 0 { return "+\(e.in.rupees)" }
-        return e.out > 0 ? e.out.rupees : e.spend.rupees
+        if e.out > 0 { return e.out.rupees }
+        return e.spend > 0 ? e.spend.rupees : Heard.paise(entry.amount).rupees
     }
 
     private var detail: String? {
@@ -117,6 +118,8 @@ struct EntryRow: View {
         case .borrowed: return "Borrowed from \(names)"
         case .gotBack: return "\(names) paid you back"
         case .paidBack: return "Paid back to \(names)"
+        case .owesMe: return "\(names) owes you"
+        case .iOwe: return "You owe \(names)"
         }
     }
 }

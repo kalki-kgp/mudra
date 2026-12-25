@@ -66,7 +66,7 @@ const calendar = (today: string) => Array.from({ length: 32 }, (_, ago) => {
 const prompt = (today: string, known: string[]) => `You turn one spoken sentence into money entries. The speaker is Indian and mixes Marathi, Hindi, English and other Indian languages. Copy amounts as spoken. Never add, split or subtract: other code does that.
 
 intent
-- "log": the speaker reports money that already moved.
+- "log": the speaker reports money that already moved, or states a debt that is still open.
 - "ask": the speaker asks something, wants advice, or wonders whether to buy something. entries is [].
 - "none": nothing about money, no amount can be found, the payment itself is still to come ("will pay 500 tomorrow"), or it is in another currency than rupees. Money already taken or given is "log", even if they promise to return it later. entries is [].
 
@@ -81,7 +81,9 @@ One entry per payment. Fields:
   "borrowed": I took money as a loan (उसने घेतले, उधार लिया).
   "got_back": someone returned money they owed me (परत दिले, वापस किए, लौटाए).
   "paid_back": I returned money I owed (मी परत केले, मैंने लौटा दिए).
-  For the last four, people holds the person I dealt with.
+  "owes_me": only says that someone still owes me, no money moved now ("Amit owes me 700", "अमितकडून 700 यायचे आहेत", "अमित से 700 लेने हैं").
+  "i_owe": only says that I still owe someone, no money moved now ("I owe Sagar 300", "सागरचे 300 द्यायचे आहेत", "सागर के 300 देने हैं").
+  For the last six, people holds the person I dealt with.
 - amount: rupees for the whole payment. "1.5 lakh" is 150000, "दीड हजार" 1500, "अडीच हजार" 2500, "साडेतीनशे" 350, "सव्वाशे" 125, "ढाई सौ" 250, "डेढ़ सौ" 150, "पौने दो सौ" 175.
 - title: what it was for, 1 to 3 English words, like "Auto", "Dinner", "Vegetables".
 - category: the best fit.

@@ -8,6 +8,8 @@ nonisolated enum Kind: String, Codable, CaseIterable, Identifiable {
     case lent, borrowed
     case gotBack = "got_back"
     case paidBack = "paid_back"
+    case owesMe = "owes_me"
+    case iOwe = "i_owe"
 
     var id: Self { self }
 
@@ -21,6 +23,8 @@ nonisolated enum Kind: String, Codable, CaseIterable, Identifiable {
         case .borrowed: "Borrowed"
         case .gotBack: "Got back"
         case .paidBack: "Paid back"
+        case .owesMe: "They owe me"
+        case .iOwe: "I owe them"
         }
     }
 
@@ -97,6 +101,8 @@ nonisolated struct Heard: Equatable {
             return Effect(spend: mine, debts: debt(-mine))
         case .lent, .paidBack: return Effect(out: total, debts: debt(total))
         case .borrowed, .gotBack: return Effect(in: total, debts: debt(-total))
+        case .owesMe: return Effect(debts: debt(total))
+        case .iOwe: return Effect(debts: debt(-total))
         }
     }
 
