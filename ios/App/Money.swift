@@ -94,8 +94,9 @@ nonisolated struct Heard: Equatable {
         case .spent: return Effect(out: total, spend: total)
         case .received: return Effect(in: total, income: total)
         case .split:
-            let (mine, others) = shares(of: total)
-            return Effect(out: total, spend: mine, debts: others)
+            let others = shares(of: total).others
+            // Whatever nobody owes me is mine, so every paisa of the bill is somewhere.
+            return Effect(out: total, spend: total - others.reduce(0) { $0 + $1.paise }, debts: others)
         case .theyPaid:
             let mine = shares(of: total).mine
             return Effect(spend: mine, debts: debt(-mine))
@@ -110,13 +111,20 @@ nonisolated struct Heard: Equatable {
 
     private func shares(of total: Int) -> (mine: Int, others: [Debt]) {
         let said = people.compactMap(\.share).map(Self.paise).reduce(0, +)
+        // Parts bigger than the bill were misheard, so the bill is shared equally instead.
+        if said + (myShare.map(Self.paise) ?? 0) > total {
+            var equal = self
+            equal.myShare = nil
+            equal.people = people.map { Person(name: $0.name) }
+            return equal.shares(of: total)
+        }
         let unnamed = max(heads ?? 0, people.count + 1) - people.count - 1
         let mineSaid = myShare.map(Self.paise)
 
         // Whoever has no stated part shares equally in what is left. I take the
         // first (largest) part, so nobody is asked for a paisa too much.
         let waiting = people.count { $0.share == nil } + unnamed + (mineSaid == nil ? 1 : 0)
-        let left = max(0, total - said - (mineSaid ?? 0))
+        let left = total - said - (mineSaid ?? 0)
         var parts = waiting == 0 ? [] : (0..<waiting).map { left / waiting + ($0 < left % waiting ? 1 : 0) }
 
         let mine = mineSaid ?? parts.removeFirst()

@@ -75,8 +75,13 @@ function divide(total: number, parts: number): number[] {
 }
 
 function shares(heard: Heard, total: number): { mine: number; others: Debt[] } {
+  const theirs = heard.people.reduce((sum, p) => sum + (p.share === null ? 0 : toPaise(p.share)), 0);
+  // Parts bigger than the bill were misheard, so the bill is shared equally instead.
+  if (theirs + toPaise(heard.my_share ?? 0) > total) {
+    return shares({ ...heard, my_share: null, people: heard.people.map((p) => ({ ...p, share: null })) }, total);
+  }
   const named = heard.people;
-  const said = named.reduce((sum, p) => sum + (p.share === null ? 0 : toPaise(p.share)), 0);
+  const said = theirs;
   const silent = named.filter((p) => p.share === null);
   const headsInBill = Math.max(heard.heads ?? 0, named.length + 1);
   const unnamed = headsInBill - named.length - 1;
@@ -84,7 +89,7 @@ function shares(heard: Heard, total: number): { mine: number; others: Debt[] } {
 
   // Whoever has no stated part shares equally in what is left.
   const waiting = silent.length + unnamed + (mineSaid === null ? 1 : 0);
-  const left = Math.max(0, total - said - (mineSaid ?? 0));
+  const left = total - said - (mineSaid ?? 0);
   const parts = waiting > 0 ? divide(left, waiting) : [];
 
   // I take the first (largest) part, so nobody is asked for a paisa too much.
@@ -107,8 +112,9 @@ export function effect(heard: Heard): Effect {
     case "received":
       return { ...none, in: total, income: total };
     case "split": {
-      const { mine, others } = shares(heard, total);
-      return { ...none, out: total, spend: mine, debts: others };
+      const { others } = shares(heard, total);
+      // Whatever nobody owes me is mine, so every paisa of the bill is somewhere.
+      return { ...none, out: total, spend: total - others.reduce((sum, d) => sum + d.paise, 0), debts: others };
     }
     case "they_paid": {
       const { mine } = shares(heard, total);

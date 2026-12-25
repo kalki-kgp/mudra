@@ -15,5 +15,7 @@
   {"name":"borrowed","heard":{"kind":"borrowed","amount":1000,"people":[{"name":"Sagar","share":null}]},"effect":{"out":0,"in":100000,"spend":0,"income":0,"debts":[{"name":"Sagar","paise":-100000}]}},
   {"name":"paid back","heard":{"kind":"paid_back","amount":1000,"people":[{"name":"Sagar","share":null}]},"effect":{"out":100000,"in":0,"spend":0,"income":0,"debts":[{"name":"Sagar","paise":100000}]}},
   {"name":"owes me from before","heard":{"kind":"owes_me","amount":700,"people":[{"name":"Amit","share":null}]},"effect":{"out":0,"in":0,"spend":0,"income":0,"debts":[{"name":"Amit","paise":70000}]}},
-  {"name":"I owe from before","heard":{"kind":"i_owe","amount":300,"people":[{"name":"Sagar","share":null}]},"effect":{"out":0,"in":0,"spend":0,"income":0,"debts":[{"name":"Sagar","paise":-30000}]}}
+  {"name":"I owe from before","heard":{"kind":"i_owe","amount":300,"people":[{"name":"Sagar","share":null}]},"effect":{"out":0,"in":0,"spend":0,"income":0,"debts":[{"name":"Sagar","paise":-30000}]}},
+  {"name":"parts that leave some over","heard":{"kind":"split","amount":1200,"my_share":300,"people":[{"name":"Rahul","share":500}]},"effect":{"out":120000,"in":0,"spend":70000,"income":0,"debts":[{"name":"Rahul","paise":50000}]}},
+  {"name":"parts bigger than the bill","heard":{"kind":"split","amount":100,"people":[{"name":"Zed","share":5000}]},"effect":{"out":10000,"in":0,"spend":5000,"income":0,"debts":[{"name":"Zed","paise":5000}]}}
 ]
