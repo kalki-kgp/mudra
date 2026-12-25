@@ -50,7 +50,7 @@
         <label><input type="radio" name="book" value="example"><span>Example</span></label>
         <label><input type="radio" name="book" value="mine"><span>My book</span></label>
       </fieldset>
-      <button class="quiet" id="open-settings" type="button">Settings</button>
+      <button class="quiet" id="open-settings" data-key="settings" type="button">Settings</button>
     </header>
     <p class="note" id="note"></p>
 
@@ -58,7 +58,7 @@
 
     <div class="pair">
       <section aria-labelledby="people-title">
-        <h2 id="people-title">Who owes whom</h2>
+        <h2 id="people-title" tabindex="-1">Who owes whom</h2>
         <div id="people"></div>
       </section>
       <section aria-labelledby="spending-title">
@@ -72,7 +72,7 @@
 
     <section aria-labelledby="entries-title">
       <div class="titled">
-        <h2 id="entries-title">Every entry</h2>
+        <h2 id="entries-title" tabindex="-1">Every entry</h2>
         <button class="quiet" id="add" type="button">Add by hand</button>
       </div>
       <div id="entries"></div>

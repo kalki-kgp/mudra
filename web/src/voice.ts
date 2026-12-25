@@ -4,6 +4,8 @@ export class Silent extends Error {}
 const LONGEST = 28_000;
 const QUIET_TO_STOP = 1_500;
 const PATIENCE = 7_000;
+/** A second press this soon is a double press, not someone who has finished talking. */
+const DOUBLE_PRESS = 700;
 const TYPES = ["audio/webm;codecs=opus", "audio/mp4", "audio/ogg;codecs=opus"];
 
 export interface Recording {
@@ -19,6 +21,7 @@ export interface Recording {
 export function record(onLevel: (level: number) => void): Recording {
   let end: "finished" | "cancelled" | null = null;
   const cancelled = () => end === "cancelled";
+  let begun = 0;
   // Safari only lets a press start sound, so this can't wait for the microphone.
   const context = new AudioContext();
 
@@ -42,7 +45,7 @@ export function record(onLevel: (level: number) => void): Recording {
       const stopped = new Promise<void>((done) => { recorder.onstop = () => done(); });
       recorder.start();
 
-      const begun = performance.now();
+      begun = performance.now();
       // The room's own noise sets the bar, so a fan or traffic doesn't count as speech.
       let room = -50;
       let lastLoud = 0;
@@ -69,7 +72,7 @@ export function record(onLevel: (level: number) => void): Recording {
     }
   };
   return {
-    finish: () => { end ??= "finished"; },
+    finish: () => { if (begun && performance.now() - begun > DOUBLE_PRESS) end ??= "finished"; },
     cancel: () => { end = "cancelled"; },
     audio: run(),
   };

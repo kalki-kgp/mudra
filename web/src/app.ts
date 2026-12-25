@@ -3,8 +3,8 @@ import { addDays, month, type Verdict } from "../../server/src/ledger.ts";
 import type { Reply } from "../../server/src/listen.ts";
 import { CATEGORIES, KINDS, type Category, type Kind } from "../../server/src/money.ts";
 import {
-  about, categoryName, dayText, dayTitle, detail, effectOf, exampleBook, KIND_NAMES, lastOfMonth, line, loadMine,
-  needsPerson, onPaceToKeep, peopleIn, pocket, rupees, saveMine, today, type Book, type Line,
+  about, categoryName, dayText, dayTitle, detail, effectOf, emptyBook, exampleBook, KIND_NAMES, lastOfMonth, line, loadMine,
+  needsPerson, onPaceToKeep, peopleIn, pocket, rupees, saveMine, shownPaise, today, type Book, type Line,
 } from "./book.ts";
 import { byId, h } from "./dom.ts";
 import { MEANING, SAMPLES } from "./samples.ts";
@@ -13,20 +13,26 @@ import { record, Silent, Speaker, type Recording } from "./voice.ts";
 // The book on screen
 
 type Which = "example" | "mine";
-const books: Record<Which, Book> = { example: exampleBook(today()), mine: loadMine() };
+const books: Record<Which, Book> = { example: exampleBook(today()), mine: loadMine() ?? emptyBook() };
 let which: Which = books.mine.entries.length || books.mine.settings.opening ? "mine" : "example";
 const book = () => books[which];
+/** False once this browser has refused to save. The book then lives as long as the page. */
+let canSave = true;
 
 let shownMonth = today().slice(0, 7);
 let showsAllDays = false;
 /** Ids of what was just logged, so the eye finds them in the list. */
 let fresh = new Set<string>();
 
-function changed(): void {
-  if (which === "mine" && !saveMine(books.mine)) {
+/** Every change to a book goes through here. Another tab may have changed the saved one, so that is read first. */
+function change(name: Which, edit: (b: Book) => void): void {
+  if (name === "mine" && canSave) books.mine = loadMine() ?? books.mine;
+  edit(books[name]);
+  if (name === "mine" && canSave && !saveMine(books.mine)) {
+    canSave = false;
     snack("This browser won't let Mudra save. Your book will be gone when you close the page.");
   }
-  renderBook();
+  if (name === which) renderBook();
 }
 
 function open(next: Which): void {
@@ -34,20 +40,37 @@ function open(next: Which): void {
   shownMonth = today().slice(0, 7);
   showsAllDays = false;
   fresh = new Set();
-  stopTurn();
+  leaveTurn();
   show({ at: "idle" });
   renderBook();
 }
 
 function remove(ids: string[], told: string): void {
-  const from = book();
-  const before = from.entries;
-  from.entries = before.filter((e) => !ids.includes(e.id));
-  changed();
-  snack(told, () => {
-    from.entries = before;
-    changed();
+  const from = which;
+  let before: Line[] = [];
+  change(from, (b) => {
+    before = b.entries;
+    b.entries = before.filter((e) => !ids.includes(e.id));
   });
+  snack(told, () => {
+    // Only what was removed comes back, in its old place. Anything done since then stays.
+    change(from, (b) => {
+      const kept = new Set([...ids, ...b.entries.map((e) => e.id)]);
+      const old = new Set(before.map((e) => e.id));
+      const now = new Map(b.entries.map((e) => [e.id, e]));
+      b.entries = [
+        ...before.filter((e) => kept.has(e.id)).map((e) => now.get(e.id) ?? e),
+        ...b.entries.filter((e) => !old.has(e.id)),
+      ];
+    });
+    focusOn(ids[0] ?? "", "entries-title");
+  });
+}
+
+/** The page redraws its lists, so whoever uses a keyboard is put back where they were. */
+function focusOn(key: string, otherwise: string): void {
+  const target = document.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`) ?? byId(otherwise);
+  target.focus({ preventScroll: true });
 }
 
 // One turn: hear it, understand it, then log it or answer it
@@ -60,9 +83,8 @@ type Turn =
   | { at: "message"; text: string };
 
 let turn: Turn = { at: "idle" };
-let turnNumber = 0;
-let recording: Recording | null = null;
-let request: AbortController | null = null;
+/** The turn on screen. An older one still finishes, so what was said is never lost. */
+let current: Asked | null = null;
 let voicePlaying = false;
 let hasVoice = false;
 const speaker = new Speaker((playing) => {
@@ -70,24 +92,26 @@ const speaker = new Speaker((playing) => {
   renderVoice();
 });
 
+interface Asked {
+  into: Which;
+  recording?: Recording;
+  cancel: AbortController;
+}
+
 class Refused extends Error {}
 
-function stopTurn(): void {
-  turnNumber++;
-  recording?.cancel();
-  recording = null;
-  request?.abort();
-  request = null;
+/** Stops listening and speaking. A sentence already on its way still lands in its book. */
+function leaveTurn(): void {
+  current?.recording?.cancel();
+  current = null;
   speaker.forget();
   hasVoice = false;
 }
 
-async function post(path: string, body: BodyInit, json = false): Promise<Response> {
-  const controller = new AbortController();
-  request = controller;
-  const timer = setTimeout(() => controller.abort(new DOMException("Too slow", "TimeoutError")), 40_000);
+async function post(path: string, body: BodyInit, cancel: AbortController, json = false): Promise<Response> {
+  const timer = setTimeout(() => cancel.abort(new DOMException("Too slow", "TimeoutError")), 40_000);
   const response = await fetch(path, {
-    method: "POST", body, signal: controller.signal, ...(json && { headers: { "Content-Type": "application/json" } }),
+    method: "POST", body, signal: cancel.signal, ...(json && { headers: { "Content-Type": "application/json" } }),
   }).finally(() => clearTimeout(timer));
   if (response.ok) return response;
   const { error } = (await response.json().catch(() => ({}))) as { error?: string };
@@ -115,61 +139,70 @@ function explain(error: unknown): string {
   return "That didn't work. Try again.";
 }
 
-async function take(getWords: () => Promise<Blob | string | null>): Promise<void> {
-  const mine = turnNumber;
+async function take(getWords: (mine: Asked) => Promise<Blob | string | null>): Promise<void> {
+  const mine: Asked = { into: which, cancel: new AbortController() };
+  current = mine;
+  const onScreen = () => mine === current;
   try {
-    const words = await getWords();
-    if (mine !== turnNumber || !words) return;
+    const words = await getWords(mine);
+    if (!onScreen() || !words) return;
     show({ at: "thinking", heard: typeof words === "string" ? words : null });
 
-    const into = book();
+    const asked = books[mine.into];
     const form = new FormData();
-    const entries = into.entries.map(({ id: _, ...e }) => e);
-    form.set("meta", JSON.stringify({ today: today(), entries, settings: into.settings }));
+    const entries = asked.entries.map(({ id: _, ...e }) => e);
+    form.set("meta", JSON.stringify({ today: today(), entries, settings: asked.settings }));
     if (typeof words === "string") form.set("text", words);
     else form.set("audio", words, `speech.${{ "audio/mp4": "m4a", "audio/ogg": "ogg" }[words.type] ?? "webm"}`);
-    const reply = (await (await post("/api/listen", form)).json()) as Reply;
-    if (mine !== turnNumber) return;
+    const reply = (await (await post("/api/listen", form, mine.cancel)).json()) as Reply;
 
-    if (reply.type === "nothing") {
-      show({ at: "message", text: reply.heard ? `I heard "${reply.heard}", but no amount of money in it.` : explain(new Silent()) });
-    } else if (reply.type === "logged") {
+    if (reply.type === "logged") {
       const lines = reply.entries.map(line);
-      into.entries.push(...lines);
-      fresh = new Set(lines.map((l) => l.id));
-      shownMonth = today().slice(0, 7);
-      show({ at: "logged", heard: reply.heard, entries: lines });
-      changed();
+      if (onScreen()) {
+        fresh = new Set(lines.map((l) => l.id));
+        shownMonth = today().slice(0, 7);
+      }
+      change(mine.into, (b) => { b.entries.push(...lines); });
+      if (onScreen()) show({ at: "logged", heard: reply.heard, entries: lines });
+      else snack(`${lines.map((e) => `${e.title} ${rupees(shownPaise(e))}`).join(", ")} is in ${mine.into === "mine" ? "My book" : "the example book"}.`);
+    } else if (!onScreen()) {
+      return;
+    } else if (reply.type === "nothing") {
+      show({ at: "message", text: reply.heard
+        ? `I heard "${reply.heard}", but no payment in rupees that I can write down.` : explain(new Silent()) });
     } else {
       show({ at: "answered", heard: reply.heard, text: reply.text, language: reply.language, verdict: reply.verdict });
       // The answer is already on screen, so a missing voice is not an error.
-      const voice = await post("/api/say", JSON.stringify({ text: reply.text, language: reply.language }), true)
+      const voice = await post("/api/say", JSON.stringify({ text: reply.text, language: reply.language }), mine.cancel, true)
         .then((r) => r.blob()).catch(() => null);
-      if (mine !== turnNumber || !voice) return;
+      if (!onScreen() || !voice) return;
       hasVoice = true;
       await speaker.play(voice);
       renderVoice();
     }
   } catch (error) {
-    if (mine === turnNumber) show({ at: "message", text: explain(error) });
+    if (onScreen()) show({ at: "message", text: explain(error) });
   }
 }
 
 function press(): void {
-  if (turn.at === "listening") return recording?.finish();
-  const wasThinking = turn.at === "thinking";
-  stopTurn();
-  if (wasThinking) return show({ at: "idle" });
+  if (turn.at === "listening") return current?.recording?.finish();
+  if (turn.at === "thinking") {
+    current?.cancel.abort();
+    leaveTurn();
+    return show({ at: "idle" });
+  }
+  leaveTurn();
   speaker.allow();
   show({ at: "listening" });
-  void take(() => {
-    recording = record((level) => coin.style.setProperty("--level", level.toFixed(2)));
-    return recording.audio;
+  void take((mine) => {
+    mine.recording = record((level) => coin.style.setProperty("--level", level.toFixed(2)));
+    return mine.recording.audio;
   });
 }
 
 function say(text: string): void {
-  stopTurn();
+  leaveTurn();
   speaker.allow();
   void take(async () => text);
 }
@@ -197,7 +230,10 @@ function show(next: Turn): void {
   byId("samples").hidden = next.at !== "idle";
   stage.replaceChildren(...stageFor(next));
   renderVoice();
+  // On a phone the text box is below the coin, so the result could appear above the screen.
+  if (next.at !== "idle" && stage.getBoundingClientRect().top < 0) stage.scrollIntoView({ block: "start", behavior: glide() });
 }
+const glide = () => (matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth");
 
 const heard = (text: string) => h("p", { className: "heard" }, `"${text}"`);
 
@@ -217,7 +253,7 @@ function stageFor(t: Turn): HTMLElement[] {
         heard(t.heard),
         h("ul", { className: "logged" }, ...t.entries.map((e) =>
           h("li", {},
-            h("span", { className: "big" }, `${e.title} ${rupees(effectOf(e).in || effectOf(e).out || effectOf(e).spend)}`),
+            h("span", { className: "big" }, `${e.title} ${rupees(shownPaise(e))}`),
             h("span", {}, [detail(e), e.day === today() ? null : dayTitle(e.day)].filter(Boolean).join(". ") || "In the book")))),
         h("p", { className: "after" }, h("button", {
           type: "button", className: "on-gold",
@@ -244,7 +280,11 @@ function stageFor(t: Turn): HTMLElement[] {
 
 const tryAnother = () => h("button", {
   type: "button", className: "on-gold",
-  onclick: () => { stopTurn(); show({ at: "idle" }); },
+  onclick: () => {
+    leaveTurn();
+    show({ at: "idle" });
+    byId("sample-list").querySelector("button")?.focus({ preventScroll: true });
+  },
 }, "Show examples");
 
 function renderVoice(): void {
@@ -257,15 +297,19 @@ function renderVoice(): void {
 /** The sums behind "can I buy it", as code worked them out. */
 function working(v: Verdict): HTMLElement {
   const end = lastOfMonth(today().slice(0, 7));
+  const whole = (paise: number) => Math.round(paise / 100) * 100;
+  const [inHand, price, left] = [whole(v.inHand), whole(v.price), whole(v.left)];
+  // Worked back from the rounded rows, so the column adds up to the rupee.
+  const rest = inHand - price - left;
   const row = (name: string, paise: number, className = "") =>
-    h("tr", { className }, h("th", { scope: "row" }, name), h("td", {}, about(paise).replace("-", "−")));
+    h("tr", { className }, h("th", { scope: "row" }, name), h("td", {}, rupees(paise)));
   return h("table", { className: "working" },
     h("caption", { className: "unseen" }, "How Mudra worked it out"),
     h("tbody", {},
-      row("In hand now", v.inHand),
-      row("If you buy it", -v.price),
-      row("Your usual spending until month end", -v.restOfMonth),
-      row(`Left on ${dayText(end, { day: "numeric", month: "long" })}`, v.left, "sum"),
+      row("In hand now", inHand),
+      row("If you buy it", -price),
+      rest !== 0 && row("Your usual spending until month end", -rest),
+      row(`Left on ${dayText(end, { day: "numeric", month: "long" })}`, left, "sum"),
       v.goal > 0 && row("Your savings goal", v.goal)));
 }
 
@@ -292,14 +336,17 @@ function renderHand(): void {
     : !goal ? `At this pace you'll keep ${about(keep)} this month.`
     : keep >= goal ? `At this pace you'll keep ${about(keep)} this month, enough for your ${about(goal)} goal.`
     : `At this pace you'll keep ${about(keep)} this month, ${about(goal - keep)} short of your goal.`;
+  const paise = pocket(b.entries, b.settings);
+  const inHand = h("dd", {}, rupees(paise));
+  inHand.style.setProperty("--letters", String(rupees(paise).length));
   const figure = (name: string, paise: number) => h("div", {}, h("dt", {}, name), h("dd", {}, about(paise)));
   byId("hand").replaceChildren(
     h("dl", {},
-      h("div", { className: "in-hand" }, h("dt", {}, "In hand"), h("dd", {}, rupees(pocket(b.entries, b.settings)).replace("-", "−"))),
+      h("div", { className: "in-hand" }, h("dt", {}, "In hand"), inHand),
       figure("Spent this month", m.now.spend),
       figure("Earned this month", m.now.income)),
     ...(pace ? [h("p", {}, pace)] : []),
-    ...(!b.entries.length && !b.settings.opening ? [h("p", {}, "Start with the money you have now, so Mudra's advice is right. ",
+    ...(paise < 0 || (!b.entries.length && !b.settings.opening) ? [h("p", {}, "Mudra can't tell you what you can afford until it knows how much money you have now. ",
       h("button", { type: "button", className: "quiet", onclick: openSettings }, "Set it"))] : []),
   );
 }
@@ -328,16 +375,16 @@ function personRow({ name, paise }: { name: string; paise: number }): HTMLElemen
           day: today(), kind: paise > 0 ? "got_back" : "paid_back", amount: Math.abs(paise) / 100, title: "Settled",
           category: "other", people: [{ name, share: null }], heads: null, my_share: null,
         });
-        const from = book();
-        from.entries.push(settled);
+        const from = which;
         fresh = new Set([settled.id]);
-        changed();
+        change(from, (b) => { b.entries.push(settled); });
         snack(paise > 0 ? `${name} paid you ${rupees(paise)}.` : `You paid ${name} ${rupees(-paise)}.`, () => {
-          from.entries = from.entries.filter((e) => e !== settled);
-          changed();
+          change(from, (b) => { b.entries = b.entries.filter((e) => e.id !== settled.id); });
+          byId("people-title").focus({ preventScroll: true });
         });
+        byId("people-title").focus({ preventScroll: true });
       },
-    }, paise > 0 ? `${name} paid me back` : `I paid ${name} back`));
+    }, paise > 0 ? "They paid me back" : "I paid it back"));
 }
 
 function renderSpending(): void {
@@ -353,8 +400,14 @@ function renderSpending(): void {
   // Up to the same day last month, so a month that is half over isn't compared with a whole one.
   const until = shownMonth === thisMonth ? today() : lastOfMonth(shownMonth);
   const { now, before } = month(b.entries, until);
-  const rows = (Object.entries(now.categories) as [Category, number][]).sort(([, x], [, y]) => y - x);
-  if (!rows.length) return byId("spending").replaceChildren(h("p", { className: "empty" }, "Nothing spent yet."));
+  // A category with nothing this month still counts if it had something last month.
+  const names = [...new Set([...Object.keys(now.categories), ...Object.keys(before.categories)])] as Category[];
+  const rows = names.map((c): [Category, number] => [c, now.categories[c] ?? 0])
+    .sort(([a, x], [b, y]) => y - x || (before.categories[b] ?? 0) - (before.categories[a] ?? 0));
+  if (!rows.length) {
+    return byId("spending").replaceChildren(h("p", { className: "empty" },
+      shownMonth === thisMonth ? "Nothing spent yet." : "Nothing spent that month."));
+  }
 
   const compares = before.count > 0;
   const longest = Math.max(...rows.map(([c, paise]) => Math.max(paise, before.categories[c] ?? 0)));
@@ -377,8 +430,8 @@ function renderSpending(): void {
       tick.style.insetInlineStart = `${(then / longest) * 100}%`;
       return h("tr", { role: "row" },
         h("th", { role: "rowheader" }, categoryName(category)),
-        h("td", { className: "track", aria: { hidden: "true" } }, h("div", {}, bar, compares && then > 0 && tick)),
-        h("td", { role: "cell", className: "now" }, about(paise)),
+        h("td", { className: "track", aria: { hidden: "true" } }, h("div", {}, paise > 0 && bar, compares && then > 0 && tick)),
+        h("td", { role: "cell", className: "now" }, paise ? about(paise) : "nothing"),
         compares && h("td", { role: "cell", className: "then" }, then ? about(then) : "nothing"));
     })));
   byId("spending").replaceChildren(table);
@@ -404,6 +457,7 @@ function renderEntries(): void {
       onclick: () => {
         showsAllDays = true;
         renderEntries();
+        focusOn(days[DAYS_AT_FIRST]?.[1][0]?.id ?? "", "entries-title");
       },
     }, `Show all ${days.length} days`)] : []),
   );
@@ -412,11 +466,13 @@ function renderEntries(): void {
 function entryRow(e: Line): HTMLElement {
   const x = effectOf(e);
   const more = detail(e);
-  return h("button", {
+  const button = h("button", {
     type: "button", className: fresh.has(e.id) ? "entry fresh" : "entry", onclick: () => openEditor(e),
   },
     h("span", {}, e.title, more && h("small", {}, more)),
-    h("span", { className: x.in ? "amount in" : "amount" }, x.in ? `+${rupees(x.in)}` : rupees(x.out || x.spend)));
+    h("span", { className: x.in ? "amount in" : "amount" }, x.in ? `+${rupees(x.in)}` : rupees(shownPaise(e))));
+  button.dataset.key = e.id;
+  return button;
 }
 
 // Dialogs
@@ -427,10 +483,16 @@ const moneyInput = (rupeeValue: number | null, more: Partial<HTMLInputElement> =
   type: "number", inputMode: "decimal", min: "0", step: "0.01", value: rupeeValue === null ? "" : String(rupeeValue), ...more,
 });
 
-function openDialog(title: string, save: () => void, ...body: (HTMLElement | false)[]): void {
+/** save gives the key of what to focus afterwards, or null to keep the dialog open. */
+function openDialog(title: string, save: () => string | null, ...body: (HTMLElement | false)[]): void {
   dialog.replaceChildren(h("form", {
-    method: "dialog",
-    onsubmit: () => save(),
+    onsubmit: (event: Event) => {
+      event.preventDefault();
+      const key = save();
+      if (key === null) return;
+      dialog.close();
+      focusOn(key, "entries-title");
+    },
   },
     h("h2", { id: "dialog-title" }, title),
     ...body,
@@ -441,64 +503,102 @@ function openDialog(title: string, save: () => void, ...body: (HTMLElement | fal
 }
 
 function openSettings(): void {
-  const { settings } = book();
-  const opening = moneyInput(settings.opening || null, { placeholder: "0", step: "1" });
-  const goal = moneyInput(settings.goal || null, { placeholder: "0", step: "1" });
+  const name = which;
+  const b = books[name];
+  const has = pocket(b.entries, b.settings) / 100;
+  const isNew = !b.entries.length && !b.settings.opening;
+  const hand = moneyInput(isNew || has < 0 ? null : has, { placeholder: "0" });
+  const goal = moneyInput(b.settings.goal || null, { placeholder: "0", step: "1" });
+  const asShown = hand.value;
   openDialog("Settings", () => {
-    settings.opening = Number(opening.value) || 0;
-    settings.goal = Number(goal.value) || 0;
-    changed();
+    change(name, ({ entries, settings }) => {
+      // Entries keep counting from here, so the money before them is what makes today's figure right.
+      if (hand.value !== asShown && hand.value !== "") {
+        settings.opening = Math.round(Number(hand.value) * 100 - pocket(entries, { opening: 0, goal: 0 })) / 100;
+      }
+      settings.goal = Number(goal.value) || 0;
+    });
+    return "settings";
   },
-    field("Money you started with, in rupees", opening),
+    field("Money you have now, in rupees", hand),
     field("Save each month, in rupees", goal),
-    book().entries.length > 0 && h("button", {
+    b.entries.length > 0 && h("button", {
       type: "button", className: "danger",
       onclick: () => {
         dialog.close();
-        remove(book().entries.map((e) => e.id), "Every entry is deleted.");
+        remove(b.entries.map((e) => e.id), "Every entry is deleted.");
+        byId("entries-title").focus({ preventScroll: true });
       },
     }, "Delete every entry"));
 }
 
 function openEditor(entry: Line | null): void {
+  const name = which;
   const e: Line = entry ?? line({
     day: today(), kind: "spent", amount: 0, title: "", category: "food", people: [], heads: null, my_share: null,
   });
   const amount = moneyInput(e.amount || null, { required: true, min: "0.01" });
-  const title = h("input", { type: "text", value: e.title, required: true, maxLength: 60, placeholder: "Dinner" });
+  const title = h("input", { type: "text", value: e.title, required: true, pattern: ".*\\S.*", maxLength: 60, placeholder: "Dinner" });
+  title.title = "Say what it was for";
   const kind = h("select", {}, ...KINDS.map((k) => h("option", { value: k, selected: k === e.kind }, KIND_NAMES[k])));
   const category = h("select", {}, ...CATEGORIES.map((c) => h("option", { value: c, selected: c === e.category }, categoryName(c))));
   const day = h("input", { type: "date", value: e.day, max: today(), required: true });
 
   const rows = h("div", { className: "rows" });
-  const addPerson = (name = "", share: number | null = null) => rows.append(h("div", { className: "person-edit" },
-    h("input", { type: "text", value: name, placeholder: "Name", ariaLabel: "Name", maxLength: 40 }),
-    moneyInput(share, { placeholder: "Equal part", ariaLabel: "Their part in rupees" })));
+  const addPerson = (name = "", share: number | null = null) => {
+    const who = h("input", { type: "text", value: name, placeholder: "Name", ariaLabel: "Name", maxLength: 40 });
+    rows.append(h("div", { className: "person-edit" }, who, moneyInput(share, { placeholder: "Equal part", ariaLabel: "Their part in rupees" })));
+    return who;
+  };
   e.people.forEach((p) => addPerson(p.name, p.share));
   if (!e.people.length) addPerson();
+  const mine = moneyInput(e.my_share, { placeholder: "Equal part" });
+  const myPart = field("My part of the bill, in rupees", mine);
   const people = h("fieldset", {}, h("legend", {}, "People"), rows,
-    h("button", { type: "button", className: "quiet", onclick: () => addPerson() }, "Add a person"));
+    h("button", { type: "button", className: "quiet", onclick: () => addPerson().focus() }, "Add a person"), myPart);
+  const kindNow = () => kind.value as Kind;
   const fit = () => {
-    people.hidden = !needsPerson(kind.value as Kind);
-    people.dataset.parts = String(kind.value === "split");
+    people.hidden = !needsPerson(kindNow());
+    people.dataset.parts = String(kindNow() === "split");
+    myPart.hidden = kindNow() !== "split" && kindNow() !== "they_paid";
   };
   kind.onchange = fit;
   fit();
 
+  const read = (): Line => {
+    const splits = kindNow() === "split";
+    const shared = splits || kindNow() === "they_paid";
+    const named = !needsPerson(kindNow()) ? [] : [...rows.children].flatMap((row) => {
+      const [who, share] = row.querySelectorAll("input");
+      return who?.value.trim() ? [{ name: who.value.trim(), share: splits && share?.value ? Number(share.value) : null }] : [];
+    });
+    return {
+      id: e.id, day: day.value, kind: kindNow(), amount: Number(amount.value), title: title.value.trim(),
+      category: category.value as Category, people: named, heads: shared ? e.heads : null,
+      my_share: shared && mine.value ? Number(mine.value) : null,
+    };
+  };
+  /** Parts must fit in the bill. When everyone's part is given, they must make up all of it. */
+  const checkParts = () => {
+    const x = read();
+    const parts = x.people.reduce((sum, p) => sum + (p.share ?? 0), 0) + (x.my_share ?? 0);
+    const everyone = x.kind === "split" && x.my_share !== null && x.people.length > 0
+      && x.people.every((p) => p.share !== null) && (x.heads ?? 0) <= x.people.length + 1;
+    amount.setCustomValidity(parts > x.amount ? "The parts add up to more than the bill."
+      : everyone && parts < x.amount ? `The parts add up to ${rupees(Math.round(parts * 100))}. Leave one empty to give it the rest.` : "");
+  };
+
   openDialog(entry ? "Change entry" : "Add an entry", () => {
-    const named = !needsPerson(kind.value as Kind) ? [] : [...rows.children].flatMap((row) => {
-      const [name, share] = row.querySelectorAll("input");
-      return name?.value.trim()
-        ? [{ name: name.value.trim(), share: kind.value === "split" && share?.value ? Number(share.value) : null }] : [];
+    checkParts();
+    if (!amount.reportValidity()) return null;
+    const next = read();
+    fresh = new Set([next.id]);
+    change(name, (b) => {
+      const at = b.entries.findIndex((x) => x.id === next.id);
+      if (at < 0) b.entries.push(next);
+      else b.entries[at] = next;
     });
-    const shares = kind.value === "split" || kind.value === "they_paid";
-    Object.assign(e, {
-      amount: Number(amount.value), title: title.value.trim(), kind: kind.value, category: category.value, day: day.value,
-      people: named, heads: shares ? e.heads : null, my_share: shares ? e.my_share : null,
-    });
-    if (!entry) book().entries.push(e);
-    fresh = new Set([e.id]);
-    changed();
+    return next.id;
   },
     field("Rupees", amount), field("What for", title), field("Type", kind), people, field("Category", category), field("Day", day),
     entry !== null && h("button", {
@@ -506,8 +606,10 @@ function openEditor(entry: Line | null): void {
       onclick: () => {
         dialog.close();
         remove([e.id], `${e.title} is deleted.`);
+        byId("entries-title").focus({ preventScroll: true });
       },
     }, "Delete this entry"));
+  dialog.addEventListener("input", () => amount.setCustomValidity(""));
 }
 
 let snackTimer = 0;
@@ -548,8 +650,9 @@ languagePick.value = LANGUAGES.find((l) => l !== "en-IN" && l.slice(0, 2) === na
 
 coin.onclick = press;
 byId("dock").onclick = () => {
-  byId("counter").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
-  if (turn.at !== "listening") press();
+  byId("counter").scrollIntoView({ behavior: glide() });
+  coin.focus({ preventScroll: true });
+  if (turn.at !== "listening" && turn.at !== "thinking") press();
 };
 languagePick.onchange = renderSamples;
 byId<HTMLSelectElement>("month").onchange = (e) => {
@@ -564,6 +667,8 @@ byId<HTMLFormElement>("typed").onsubmit = (e) => {
   const text = input.value.trim();
   if (!text) return;
   input.value = "";
+  // Puts a phone's keyboard away, so the answer has room.
+  if (matchMedia("(pointer: coarse)").matches) input.blur();
   say(text);
 };
 for (const radio of document.querySelectorAll<HTMLInputElement>('input[name="book"]')) {
@@ -571,7 +676,7 @@ for (const radio of document.querySelectorAll<HTMLInputElement>('input[name="boo
 }
 // Another tab of this browser may have changed the book.
 window.addEventListener("storage", () => {
-  books.mine = loadMine();
+  books.mine = loadMine() ?? emptyBook();
   if (which === "mine") renderBook();
 });
 new IntersectionObserver(([seen]) => { byId("dock").hidden = seen!.isIntersecting; }).observe(coin);

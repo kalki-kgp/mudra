@@ -1,5 +1,5 @@
 import { addDays, balances, canBuy, month, pocket, type Entry, type Settings } from "../../server/src/ledger.ts";
-import { effect, type Category, type Effect, type Kind } from "../../server/src/money.ts";
+import { effect, toPaise, type Category, type Effect, type Kind } from "../../server/src/money.ts";
 
 export interface Line extends Entry {
   id: string;
@@ -19,18 +19,24 @@ export const needsPerson = (kind: Kind) => kind !== "spent" && kind !== "receive
 export const categoryName = (c: Category) => (c[0] ?? "").toUpperCase() + c.slice(1);
 
 export const effectOf = (e: Entry): Effect => effect({ ...e, days_ago: 0 });
+/** The amount to show for an entry. A bill someone else paid shows my part. */
+export function shownPaise(e: Entry): number {
+  const x = effectOf(e);
+  return x.in || x.out || x.spend || toPaise(e.amount);
+}
 
 export const line = (e: Entry): Line => ({
   id: crypto.randomUUID(), day: e.day, kind: e.kind, amount: e.amount, title: e.title, category: e.category,
   people: e.people, heads: e.heads, my_share: e.my_share,
 });
 
-/** ₹1,250, with paise only when there are some. */
+/** ₹1,250, with paise only when there are some, and a real minus sign. */
 export function rupees(paise: number): string {
   const digits = paise % 100 === 0 ? 0 : 2;
-  return new Intl.NumberFormat("en-IN", {
+  const text = new Intl.NumberFormat("en-IN", {
     style: "currency", currency: "INR", minimumFractionDigits: digits, maximumFractionDigits: digits,
-  }).format(paise / 100);
+  }).format(Math.abs(paise) / 100);
+  return paise < 0 ? `−${text}` : text;
 }
 /** ₹1,250, for estimates where paise would only be noise. */
 export const about = (paise: number) => rupees(Math.round(paise / 100) * 100);
@@ -89,14 +95,16 @@ export function onPaceToKeep(book: Book, day: string): number | null {
 
 const KEY = "mudra.book";
 
-export function loadMine(): Book {
+export const emptyBook = (): Book => ({ entries: [], settings: { opening: 0, goal: 0 } });
+
+/** null when nothing is saved, or when a private window refuses storage. */
+export function loadMine(): Book | null {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? "null") as Book | null;
-    if (saved && Array.isArray(saved.entries)) return saved;
+    return saved && Array.isArray(saved.entries) ? saved : null;
   } catch {
-    // Private windows can refuse storage. The book then lasts as long as the page.
+    return null;
   }
-  return { entries: [], settings: { opening: 0, goal: 0 } };
 }
 
 /** False when the browser refused, so the page can say so. */
