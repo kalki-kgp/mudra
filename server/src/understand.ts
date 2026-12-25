@@ -68,7 +68,7 @@ const prompt = (today: string, known: string[]) => `You turn one spoken sentence
 intent
 - "log": the speaker reports money that already moved.
 - "ask": the speaker asks something, wants advice, or wonders whether to buy something. entries is [].
-- "none": nothing about money, or no amount can be found. entries is [].
+- "none": nothing about money, no amount can be found, the payment itself is still to come ("will pay 500 tomorrow"), or it is in another currency than rupees. Money already taken or given is "log", even if they promise to return it later. entries is [].
 
 One entry per payment. Fields:
 - people: every other person named in this payment, whoever gave or took the money. Fill this first. Names in Latin letters without ji, bhai, dada or case endings: "अमितला", "अमितने", "अमितकडून" and "अमित को" are all "Amit". Family words are people: "Aai", "Baba", "Mummy", "Papa". A shop, app or company is not a person. For each, share is their part in rupees only if it was said, else null. [] only when no person is mentioned.

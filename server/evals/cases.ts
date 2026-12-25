@@ -83,4 +83,7 @@ export const FRESH: Case[] = [
   { say: "Wednesday ला haircut 250", want: [["spent", 250, 250, {}, 6]] },
   { say: "12 तारखेला light bill 900 भरलं", want: [["spent", 900, 900, {}, 10]] },
   { say: "I paid 650 for a cab on 28 November", want: [["spent", 650, 650, {}, 24]] },
+  // Not a payment in rupees that happened
+  { say: "Will pay 500 to the maid tomorrow", want: "none" },
+  { say: "Paid 20 dollars for the domain", want: "none" },
 ];
