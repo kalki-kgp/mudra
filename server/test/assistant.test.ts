@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { facts, invented, numbers } from "../src/assistant.ts";
+import { facts, inOwnScript, invented, numbers } from "../src/assistant.ts";
 import type { Entry } from "../src/ledger.ts";
 
 const e = (day: string, over: Partial<Entry>): Entry => ({
@@ -39,6 +39,14 @@ test("no buying advice when the book doesn't know the money in hand", () => {
   const lines = facts({ looks: [], buy: 1500 }, [e("2026-12-01", {})], { opening: 0, goal: 0 }, "2026-12-10");
   assert.match(lines[0]!, /not known/);
   assert.match(lines.at(-1)!, /can't be judged yet/);
+});
+
+test("an answer is in the script of its language", () => {
+  assert.ok(inOwnScript("हो, तू ₹3,000 चे shoes घेऊ शकतोस.", "mr-IN"));
+  assert.ok(inOwnScript("You spent ₹400 on भाजी this month.", "en-IN"));
+  assert.ok(!inOwnScript("Abhi nahi bol sakte.", "hi-IN"));
+  assert.ok(!inOwnScript("अभी नहीं, budget कम है.", "en-IN"));
+  assert.ok(!inOwnScript("₹400", "en-IN"));
 });
 
 test("a loan is never listed among the biggest expenses", () => {

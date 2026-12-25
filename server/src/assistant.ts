@@ -4,9 +4,12 @@ import { chat, type Message } from "./sarvam.ts";
 import type { Engine } from "./understand.ts";
 
 const LANGUAGES = {
-  "mr-IN": "Marathi", "hi-IN": "Hindi", "en-IN": "plain English without any Hindi words", "te-IN": "Telugu", "ta-IN": "Tamil",
-  "kn-IN": "Kannada", "gu-IN": "Gujarati", "bn-IN": "Bengali", "ml-IN": "Malayalam", "pa-IN": "Punjabi",
-  "od-IN": "Odia",
+  "mr-IN": { name: "Marathi", letters: /\p{Script=Devanagari}/gu }, "hi-IN": { name: "Hindi", letters: /\p{Script=Devanagari}/gu },
+  "en-IN": { name: "English", letters: /\p{Script=Latin}/gu }, "te-IN": { name: "Telugu", letters: /\p{Script=Telugu}/gu },
+  "ta-IN": { name: "Tamil", letters: /\p{Script=Tamil}/gu }, "kn-IN": { name: "Kannada", letters: /\p{Script=Kannada}/gu },
+  "gu-IN": { name: "Gujarati", letters: /\p{Script=Gujarati}/gu }, "bn-IN": { name: "Bengali", letters: /\p{Script=Bengali}/gu },
+  "ml-IN": { name: "Malayalam", letters: /\p{Script=Malayalam}/gu }, "pa-IN": { name: "Punjabi", letters: /\p{Script=Gurmukhi}/gu },
+  "od-IN": { name: "Odia", letters: /\p{Script=Oriya}/gu },
 } as const;
 export type Language = keyof typeof LANGUAGES;
 export const isLanguage = (v: unknown): v is Language => typeof v === "string" && v in LANGUAGES;
@@ -173,6 +176,13 @@ export function invented(answer: string, sources: string): number[] {
   return numbers(answer).filter((n) => n >= 10 && !known.has(n));
 }
 
+/** Indian languages borrow many English words, so a quarter of the letters is enough there. English borrows few. */
+export function inOwnScript(text: string, language: Language): boolean {
+  const count = (letters: RegExp) => text.match(letters)?.length ?? 0;
+  const own = count(LANGUAGES[language].letters);
+  return own > 0 && own >= count(/\p{L}|\p{M}/gu) * (language === "en-IN" ? 0.5 : 0.25);
+}
+
 export interface Answer {
   text: string;
   language: Language;
@@ -185,10 +195,15 @@ export async function answer(
 ): Promise<Answer> {
   const p = await plan(key, question, today, entries);
   const known = facts(p, entries, settings, today).join("\n");
+  const { name } = LANGUAGES[p.language];
+  // Indian languages borrow English words freely. The other way round, English turns into Hinglish.
+  const voice = p.language === "en-IN"
+    ? "Reply in simple English. Every word must be English, with no Hindi words in Latin letters."
+    : `Reply in ${name}, in its own script, the way people speak at home, keeping common English words like "budget".`;
   const messages: Message[] = [
     {
       role: "system",
-      content: `You are a friend who is good with money, talking to the user about their own money book. Reply in ${LANGUAGES[p.language]}, in its own script, the way people speak at home, keeping common English words like "budget".
+      content: `You are a friend who is good with money, talking to the user about their own money book. ${voice}
 Answer the question in the first sentence. Add one useful sentence only if the facts support it. Two short sentences at most. No lists, no greeting, no emoji.
 Use only numbers from the facts, written as digits like ₹1,250. Never calculate a new number. Say dates the way people do, like "19 December" or "yesterday". Never mention "facts", "entries" or "records". Only if the answer really isn't below, say you don't have it in the book.
 You can only talk. Never say or promise that you wrote, saved, reminded or changed anything.
@@ -203,12 +218,14 @@ ${known}`,
   for (const engine of [writer, writer, PLANNER]) {
     const text = (await chat(key, { ...engine, max_tokens: 400, messages })).content?.trim() ?? "";
     const wrong = invented(text, `${known}\n${question}`);
-    if (text && !wrong.length) {
+    const readable = inOwnScript(text, p.language);
+    if (readable && !wrong.length) {
       return { text, language: p.language, verdict: p.buy && knowsMoney(entries, settings) ? canBuy(entries, settings, today, p.buy) : null };
     }
     messages.push({ role: "assistant", content: text }, {
       role: "user",
-      content: `${wrong.join(", ") || "That"} is not in the facts. Answer again using only numbers from the facts.`,
+      content: readable ? `${wrong.join(", ")} is not in the facts. Answer again using only numbers from the facts.`
+        : `Answer again in ${name}, in its own script.`,
     });
   }
   throw new Error("No answer matched the facts");
