@@ -1,0 +1,54 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { balances, canBuy, month, pocket, weekday, type Entry } from "../src/ledger.ts";
+
+const e = (day: string, over: Partial<Entry>): Entry => ({
+  day, kind: "spent", amount: 100, title: "x", category: "food",
+  people: [], heads: null, my_share: null, ...over,
+});
+const amit = [{ name: "Amit", share: null }];
+const none = { opening: 0, goal: 0 };
+
+test("balances join one person across spellings of case and drop settled people", () => {
+  const b = balances([
+    e("2026-12-01", { kind: "lent", amount: 500, people: amit }),
+    e("2026-12-02", { kind: "got_back", amount: 200, people: [{ name: "amit", share: null }] }),
+    e("2026-12-02", { kind: "borrowed", amount: 50, people: [{ name: "Riya", share: null }] }),
+    e("2026-12-03", { kind: "paid_back", amount: 50, people: [{ name: "Riya", share: null }] }),
+  ]);
+  assert.deepEqual([...b], [["Amit", 30000]]);
+});
+
+test("money in hand counts loans, spending counts only my part", () => {
+  const list = [
+    e("2026-12-01", { kind: "received", amount: 1000 }),
+    e("2026-12-02", { kind: "split", amount: 400, people: amit }),
+  ];
+  assert.equal(pocket(list, { opening: 100, goal: 0 }), 70000);
+  assert.equal(month(list, "2026-12-10").now.spend, 20000);
+});
+
+test("last month is compared up to the same day, also from a longer month", () => {
+  const list = [e("2026-02-28", {}), e("2026-02-10", {}), e("2026-03-31", {})];
+  assert.equal(month(list, "2026-03-10").before.count, 1);
+  assert.equal(month(list, "2026-03-31").before.count, 2);
+  assert.equal(month([e("2025-12-05", {})], "2026-01-05").before.count, 1);
+});
+
+test("rent does not make the daily pace look high", () => {
+  const list = [e("2026-12-01", { amount: 14000, category: "rent" }), e("2026-12-05", { amount: 1000 })];
+  assert.equal(month(list, "2026-12-10").dailyPace, 10000);
+});
+
+test("yes, tight and no", () => {
+  const list = [e("2026-12-01", { kind: "received", amount: 10000 }), e("2026-12-05", { amount: 1000 })];
+  // 9000 in hand on the 10th, 100 a day for 21 days = 2100 still needed.
+  const ask = (price: number, goal: number) => canBuy(list, { ...none, goal }, "2026-12-10", price);
+  assert.equal(ask(3000, 2000).verdict, "yes");
+  assert.equal(ask(3000, 5000).verdict, "tight");
+  assert.equal(ask(8000, 0).verdict, "no");
+  assert.equal(ask(3000, 0).left, 390000);
+  assert.equal(ask(3000, 0).daysOfSpending, 30);
+});
+
+test("weekday", () => assert.equal(weekday("2026-12-22"), "Tuesday"));

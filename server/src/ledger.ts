@@ -1,0 +1,120 @@
+import { effect, toPaise, type Category, type Heard } from "./money.ts";
+
+/** A saved entry. The day is fixed when it is logged. */
+export interface Entry extends Omit<Heard, "days_ago"> {
+  /** YYYY-MM-DD in the speaker's own time zone. */
+  day: string;
+}
+
+export interface Settings {
+  /** Rupees the person had when they started. */
+  opening: number;
+  /** Rupees they want to keep each month. 0 when not set. */
+  goal: number;
+}
+
+const DAY = 86_400_000;
+const utc = (day: string) => Date.parse(`${day}T00:00:00Z`);
+export const addDays = (day: string, n: number) => new Date(utc(day) + n * DAY).toISOString().slice(0, 10);
+export const weekday = (day: string) =>
+  new Date(utc(day)).toLocaleDateString("en-GB", { weekday: "long", timeZone: "UTC" });
+const monthStart = (day: string) => `${day.slice(0, 7)}-01`;
+const daysInMonth = (day: string) => {
+  const [y = 0, m = 0] = day.split("-").map(Number);
+  return new Date(Date.UTC(y, m, 0)).getUTCDate();
+};
+
+export interface Total {
+  spend: number;
+  income: number;
+  count: number;
+  categories: Partial<Record<Category, number>>;
+}
+
+export function total(entries: Entry[]): Total {
+  const t: Total = { spend: 0, income: 0, count: entries.length, categories: {} };
+  for (const e of entries) {
+    const x = effect({ ...e, days_ago: 0 });
+    t.spend += x.spend;
+    t.income += x.income;
+    if (x.spend) t.categories[e.category] = (t.categories[e.category] ?? 0) + x.spend;
+  }
+  return t;
+}
+
+export const between = (entries: Entry[], from: string, to: string) =>
+  entries.filter((e) => e.day >= from && e.day <= to);
+
+/** Paise per person. Above zero: they owe me. Settled people are left out. */
+export function balances(entries: Entry[]): Map<string, number> {
+  const sums = new Map<string, { name: string; paise: number }>();
+  for (const e of entries) {
+    for (const d of effect({ ...e, days_ago: 0 }).debts) {
+      const id = d.name.toLowerCase();
+      const s = sums.get(id) ?? { name: d.name, paise: 0 };
+      s.paise += d.paise;
+      sums.set(id, s);
+    }
+  }
+  return new Map([...sums.values()].filter((s) => s.paise !== 0).map((s) => [s.name, s.paise]));
+}
+
+/** Paise in hand: what they started with, plus everything in, minus everything out. */
+export function pocket(entries: Entry[], settings: Settings): number {
+  return entries.reduce((sum, e) => {
+    const x = effect({ ...e, days_ago: 0 });
+    return sum + x.in - x.out;
+  }, toPaise(settings.opening));
+}
+
+export interface Month {
+  now: Total;
+  /** The same days of last month, so the 10th is compared with the 10th. */
+  before: Total;
+  daysLeft: number;
+  /** Paise per day so far, leaving out rent and bills that come once a month. */
+  dailyPace: number;
+}
+
+export function month(entries: Entry[], today: string): Month {
+  const start = monthStart(today);
+  const lastStart = monthStart(addDays(start, -1));
+  const dayOfMonth = Number(today.slice(8));
+  const lastSame = addDays(lastStart, Math.min(dayOfMonth, daysInMonth(lastStart)) - 1);
+  const now = total(between(entries, start, today));
+  const fixed = (now.categories.rent ?? 0) + (now.categories.bills ?? 0);
+  return {
+    now,
+    before: total(between(entries, lastStart, lastSame)),
+    daysLeft: daysInMonth(today) - dayOfMonth,
+    dailyPace: Math.round((now.spend - fixed) / dayOfMonth),
+  };
+}
+
+export interface Verdict {
+  verdict: "yes" | "tight" | "no";
+  price: number;
+  inHand: number;
+  /** Needed for the rest of the month at the present pace. */
+  restOfMonth: number;
+  goal: number;
+  /** In hand at month end after buying it and living as now. */
+  left: number;
+  /** Days of normal spending this costs. null before there is any spending. */
+  daysOfSpending: number | null;
+}
+
+/** Can they buy it? "tight" means affordable, but it eats into the month's savings goal. */
+export function canBuy(entries: Entry[], settings: Settings, today: string, rupees: number): Verdict {
+  const { daysLeft, dailyPace } = month(entries, today);
+  const price = toPaise(rupees);
+  const goal = toPaise(settings.goal);
+  const inHand = pocket(entries, settings);
+  const restOfMonth = dailyPace * daysLeft;
+  const left = inHand - price - restOfMonth;
+  return {
+    verdict: left < 0 ? "no" : left < goal ? "tight" : "yes",
+    price, inHand, restOfMonth, goal, left,
+    daysOfSpending: dailyPace > 0 ? Math.round(price / dailyPace) : null,
+  };
+}
