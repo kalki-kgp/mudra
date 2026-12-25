@@ -85,11 +85,15 @@ export function month(entries: Entry[], today: string): Month {
   const lastSame = addDays(lastStart, Math.min(dayOfMonth, daysInMonth(lastStart)) - 1);
   const now = total(between(entries, start, today));
   const fixed = (now.categories.rent ?? 0) + (now.categories.bills ?? 0);
+  // A book begun this month has fewer days to go by, but one dear first day is not a habit either.
+  const first = entries.reduce((min, e) => (e.day < min ? e.day : min), today);
+  const known = Math.round((utc(today) - utc(first)) / DAY) + 1;
+  const days = Math.min(dayOfMonth, Math.max(7, known));
   return {
     now,
     before: total(between(entries, lastStart, lastSame)),
     daysLeft: daysInMonth(today) - dayOfMonth,
-    dailyPace: Math.round((now.spend - fixed) / dayOfMonth),
+    dailyPace: Math.round((now.spend - fixed) / days),
   };
 }
 
