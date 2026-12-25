@@ -1,0 +1,52 @@
+name: Mudra
+options:
+  bundleIdPrefix: dev.kalki
+  deploymentTarget: { iOS: "27.0" }
+  createIntermediateGroups: true
+configFiles:
+  Debug: Config/Mudra.xcconfig
+  Release: Config/Mudra.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+targets:
+  Mudra:
+    type: application
+    platform: iOS
+    sources: [App]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.kalki.mudra
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Mudra
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSMicrophoneUsageDescription: Mudra listens when you tell it what you spent.
+        NSLocalNetworkUsageDescription: Mudra reaches its server on your Mac while it is being tested.
+        NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
+        MudraServer: $(MUDRA_SERVER)
+        CFBundleURLTypes:
+          - CFBundleURLName: dev.kalki.mudra
+            CFBundleURLSchemes: [mudra]
+  MudraTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - Tests
+      - path: ../shared/money-vectors.json
+        buildPhase: resources
+    dependencies: [{ target: Mudra }]
+    settings:
+      base: { GENERATE_INFOPLIST_FILE: YES }
+schemes:
+  Mudra:
+    build: { targets: { Mudra: all, MudraTests: [test] } }
+    test: { targets: [MudraTests] }
