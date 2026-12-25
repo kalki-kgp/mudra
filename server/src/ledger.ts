@@ -7,7 +7,7 @@ export interface Entry extends Omit<Heard, "days_ago"> {
 }
 
 export interface Settings {
-  /** Rupees the person had when they started. */
+  /** Rupees the person had before the first entry. Below zero if later entries already explain more. */
   opening: number;
   /** Rupees they want to keep each month. 0 when not set. */
   goal: number;

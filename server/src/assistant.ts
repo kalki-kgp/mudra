@@ -93,11 +93,15 @@ function byCategory(categories: Partial<Record<Category, number>>): string {
   return rows.map(([name, paise]) => `${name} ${rs(paise)}`).join(", ") || "nothing";
 }
 
+/** Nobody has less than nothing in hand, so below zero the book is missing some money. */
+const knowsMoney = (entries: Entry[], settings: Settings) => pocket(entries, settings) >= 0;
+
 /** Everything the answer may use, worked out by code. */
 export function facts(p: Pick<Plan, "looks" | "buy">, entries: Entry[], settings: Settings, today: string): string[] {
   const m = month(entries, today);
   const lines = [
-    `In hand now: ${pocket(entries, settings) < 0 ? "minus " : ""}${rs(pocket(entries, settings))}`,
+    knowsMoney(entries, settings) ? `In hand now: ${rs(pocket(entries, settings))}`
+      : "In hand now: not known. More went out than the book says came in, so they still have to set the money they have now in Settings",
     `This month so far: earned ${rs(m.now.income)}, spent ${rs(m.now.spend)} (${byCategory(m.now.categories)})`,
     m.before.count
       ? `Same days last month: spent ${rs(m.before.spend)} (${byCategory(m.before.categories)})`
@@ -140,7 +144,9 @@ export function facts(p: Pick<Plan, "looks" | "buy">, entries: Entry[], settings
     lines.push(`${what}, ${l.from} to ${l.to}: ${t.count} entries, spent ${rs(t.spend)}, earned ${rs(t.income)}` +
       (biggest.length ? `. Biggest: ${biggest.join(", ")}` : ""));
   }
-  if (p.buy) {
+  if (p.buy && !knowsMoney(entries, settings)) {
+    lines.push(`Buying at ${rs(p.buy * 100)}: can't be judged yet. First they have to set the money they have now in Settings`);
+  } else if (p.buy) {
     const v = canBuy(entries, settings, today, p.buy);
     const says = {
       yes: "Yes, they can buy it",
@@ -199,7 +205,7 @@ ${known}`,
     const text = (await chat(key, { ...engine, max_tokens: 400, messages })).content?.trim() ?? "";
     const wrong = invented(text, `${known}\n${question}`);
     if (text && !wrong.length) {
-      return { text, language: p.language, verdict: p.buy ? canBuy(entries, settings, today, p.buy) : null };
+      return { text, language: p.language, verdict: p.buy && knowsMoney(entries, settings) ? canBuy(entries, settings, today, p.buy) : null };
     }
     messages.push({ role: "assistant", content: text }, {
       role: "user",

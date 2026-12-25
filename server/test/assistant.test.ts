@@ -35,6 +35,12 @@ test("buying advice comes from the sums", () => {
   assert.match(lines.at(-1)!, /No, money would run out.*short by ₹2,000/);
 });
 
+test("no buying advice when the book doesn't know the money in hand", () => {
+  const lines = facts({ looks: [], buy: 1500 }, [e("2026-12-01", {})], { opening: 0, goal: 0 }, "2026-12-10");
+  assert.match(lines[0]!, /not known/);
+  assert.match(lines.at(-1)!, /can't be judged yet/);
+});
+
 test("a loan is never listed among the biggest expenses", () => {
   const book = [
     e("2026-12-01", { title: "Loan", kind: "lent", amount: 5000, people: [{ name: "Amit", share: null }] }),
