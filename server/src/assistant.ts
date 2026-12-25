@@ -1,0 +1,204 @@
+import { addDays, balances, between, canBuy, month, pocket, total, weekday, type Entry, type Settings } from "./ledger.ts";
+import { CATEGORIES, type Category } from "./money.ts";
+import { chat, type Message } from "./sarvam.ts";
+import type { Engine } from "./understand.ts";
+
+const LANGUAGES = {
+  "mr-IN": "Marathi", "hi-IN": "Hindi", "en-IN": "Indian English", "te-IN": "Telugu", "ta-IN": "Tamil",
+  "kn-IN": "Kannada", "gu-IN": "Gujarati", "bn-IN": "Bengali", "ml-IN": "Malayalam", "pa-IN": "Punjabi",
+  "od-IN": "Odia",
+} as const;
+export type Language = keyof typeof LANGUAGES;
+export const isLanguage = (v: unknown): v is Language => typeof v === "string" && v in LANGUAGES;
+
+const PLANNER = { model: "deepseekv4.1-flash-1214", reasoning_effort: "none" };
+/** Of four graded in evals/, the only one right on every question. Others swapped who owes whom. */
+export const WRITER: Engine = { model: "gemma4" };
+
+interface Look {
+  from: string;
+  to: string;
+  category: Category | null;
+  person: string | null;
+  words: string | null;
+}
+export interface Plan {
+  language: Language;
+  looks: Look[];
+  buy: number | null;
+}
+
+const nullable = (schema: object) => ({ anyOf: [schema, { type: "null" }] });
+const PLAN_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["language", "looks", "buy"],
+  properties: {
+    language: { type: "string", enum: Object.keys(LANGUAGES) },
+    looks: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["from", "to", "category", "person", "words"],
+        properties: {
+          from: { type: "string" },
+          to: { type: "string" },
+          category: nullable({ type: "string", enum: CATEGORIES }),
+          person: nullable({ type: "string" }),
+          words: nullable({ type: "string" }),
+        },
+      },
+    },
+    buy: nullable({ type: "number" }),
+  },
+};
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+export async function plan(key: string, question: string, today: string, entries: Entry[]): Promise<Plan> {
+  const people = [...new Set(entries.flatMap((e) => e.people.map((p) => p.name)))];
+  const titles = [...new Set(entries.map((e) => e.title))].slice(0, 150);
+  const reply = await chat(key, {
+    ...PLANNER,
+    max_tokens: 800,
+    messages: [
+      {
+        role: "system",
+        content: `You choose what to look up in a personal money book. Today is ${weekday(today)} ${today}.
+This month so far, the same days of last month, money in hand and who owes whom are always looked up, so leave those out.
+- language: the language the question is spoken in, even if written in Latin letters or mixed with English.
+- looks: extra searches, only if the question needs them: another period, one category, one person or one kind of thing. from and to are YYYY-MM-DD, both included. words is one English title from the list below. Unused filters are null.
+- buy: the price in rupees if they are asking whether to buy or afford something, else null.
+People: ${people.join(", ") || "none"}
+Titles: ${titles.join(", ") || "none"}`,
+      },
+      { role: "user", content: question },
+    ],
+    response_format: { type: "json_schema", json_schema: { name: "plan", strict: true, schema: PLAN_SCHEMA } },
+  });
+  const raw = JSON.parse(reply.content ?? "null") as Partial<Plan> | null;
+  return {
+    language: isLanguage(raw?.language) ? raw.language : "en-IN",
+    looks: (Array.isArray(raw?.looks) ? raw.looks : [])
+      .filter((l) => DATE.test(l?.from) && DATE.test(l?.to)).slice(0, 4),
+    buy: typeof raw?.buy === "number" && raw.buy > 0 ? raw.buy : null,
+  };
+}
+
+const rs = (paise: number) => `₹${Math.round(Math.abs(paise) / 100).toLocaleString("en-IN")}`;
+
+function byCategory(categories: Partial<Record<Category, number>>): string {
+  const rows = Object.entries(categories).sort(([, a], [, b]) => b - a);
+  return rows.map(([name, paise]) => `${name} ${rs(paise)}`).join(", ") || "nothing";
+}
+
+/** Everything the answer may use, worked out by code. */
+export function facts(p: Pick<Plan, "looks" | "buy">, entries: Entry[], settings: Settings, today: string): string[] {
+  const m = month(entries, today);
+  const lines = [
+    `In hand now: ${pocket(entries, settings) < 0 ? "minus " : ""}${rs(pocket(entries, settings))}`,
+    `This month so far: earned ${rs(m.now.income)}, spent ${rs(m.now.spend)} (${byCategory(m.now.categories)})`,
+    m.before.count
+      ? `Same days last month: spent ${rs(m.before.spend)} (${byCategory(m.before.categories)})`
+      : "Last month: nothing recorded",
+    `Days left this month: ${m.daysLeft}. Everyday spending: ${rs(m.dailyPace)} a day`,
+  ];
+  for (const [name, now] of Object.entries(m.now.categories)) {
+    const before = m.before.categories[name as Category];
+    if (before && Math.abs(now - before) >= 10_000)
+      lines.push(`${name}: ${rs(now - before)} ${now > before ? "more" : "less"} than the same days last month`);
+  }
+  const saving = m.now.income - m.now.spend - m.dailyPace * m.daysLeft;
+  if (m.now.income) lines.push(`At this pace they will ${saving < 0 ? "overspend by" : "save"} ${rs(saving)} this month`);
+  // Where cutting back is realistic: what grew most since last month, rent and bills aside.
+  const grew = Object.entries(m.now.categories)
+    .filter(([name]) => name !== "rent" && name !== "bills")
+    .map(([name, now]) => ({ name, more: now - (m.before.categories[name as Category] ?? 0) }))
+    .filter((c) => m.before.count > 0 && c.more >= 10_000)
+    .sort((a, b) => b.more - a.more)[0];
+  if (grew) lines.push(`Best place to save: ${grew.name}. Going back to last month's level saves ${rs(grew.more)}`);
+  if (settings.goal > 0) lines.push(`Savings goal: ${rs(settings.goal * 100)} a month${m.now.income ? (saving >= settings.goal * 100 ? ", on track" : `, behind by ${rs(settings.goal * 100 - saving)}`) : ""}`);
+  const owed = [...balances(entries)];
+  lines.push(owed.length
+    ? `Balances: ${owed.map(([n, v]) => (v > 0 ? `${n} owes the user ${rs(v)}` : `the user owes ${n} ${rs(v)}`)).join("; ")}`
+    : "Balances: nobody owes anybody");
+
+  for (const l of p.looks) {
+    const words = l.words?.toLowerCase();
+    const person = l.person?.toLowerCase();
+    const hits = between(entries, l.from, l.to).filter((e) =>
+      (!l.category || e.category === l.category) &&
+      (!person || e.people.some((x) => x.name.toLowerCase() === person)) &&
+      (!words || e.title.toLowerCase().includes(words)));
+    const t = total(hits);
+    const what = [l.words, l.category, l.person && `with ${l.person}`].filter(Boolean).join(", ") || "everything";
+    // My part only: a loan is not an expense, and neither is a friend's half of dinner.
+    const biggest = hits.map((e) => ({ e, spend: total([e]).spend })).filter((x) => x.spend > 0)
+      .sort((a, b) => b.spend - a.spend).slice(0, 3)
+      .map((x) => `${x.e.title} ${rs(x.spend)} on ${x.e.day}`);
+    lines.push(`${what}, ${l.from} to ${l.to}: ${t.count} entries, spent ${rs(t.spend)}, earned ${rs(t.income)}` +
+      (biggest.length ? `. Biggest: ${biggest.join(", ")}` : ""));
+  }
+  if (p.buy) {
+    const v = canBuy(entries, settings, today, p.buy);
+    const says = {
+      yes: "Yes, they can buy it",
+      tight: "They can pay for it, but will miss the savings goal",
+      no: "No, money would run out before the month ends",
+    }[v.verdict];
+    lines.push(`Buying at ${rs(v.price)}: ${says}. Rest of the month needs ${rs(v.restOfMonth)}. ` +
+      `Left at month end if bought: ${v.left < 0 ? "short by " : ""}${rs(v.left)}` +
+      (v.daysOfSpending ? `. The price equals ${v.daysOfSpending} days of everyday spending` : ""));
+  }
+  return lines;
+}
+
+const DIGITS = "०१२३४५६७८९";
+/** Numbers in a text, whatever script or comma style they are written in. */
+export function numbers(text: string): number[] {
+  const latin = text.replace(/[०-९]/g, (d) => String(DIGITS.indexOf(d)));
+  return [...latin.matchAll(/\d[\d,]*(?:\.\d+)?/g)].map((m) => Number(m[0].replaceAll(",", "")));
+}
+
+/** Numbers of 10 or more in the answer that are neither in the facts nor in the question. */
+export function invented(answer: string, sources: string): number[] {
+  const known = new Set(numbers(sources));
+  return numbers(answer).filter((n) => n >= 10 && !known.has(n));
+}
+
+export interface Answer {
+  text: string;
+  language: Language;
+}
+
+export async function answer(
+  key: string, question: string, entries: Entry[], settings: Settings, today: string, writer: Engine = WRITER,
+): Promise<Answer> {
+  const p = await plan(key, question, today, entries);
+  const known = facts(p, entries, settings, today).join("\n");
+  const messages: Message[] = [
+    {
+      role: "system",
+      content: `You are a friend who is good with money, talking to the user about their own money book. Reply in ${LANGUAGES[p.language]}, in its own script, the way people speak at home, keeping common English words like "budget".
+Answer the question in the first sentence. Add one useful sentence only if the facts support it. Two short sentences at most. No lists, no greeting, no emoji.
+Use only numbers from the facts, written as digits like ₹1,250. Never calculate a new number. Say dates the way people do, like "19 December" or "yesterday". Never mention "facts", "entries" or "records". Only if the answer really isn't below, say you don't have it in the book.
+
+Today is ${weekday(today)} ${today}.
+
+Facts:
+${known}`,
+    },
+    { role: "user", content: question },
+  ];
+  for (const engine of [writer, writer, PLANNER]) {
+    const text = (await chat(key, { ...engine, max_tokens: 400, messages })).content?.trim() ?? "";
+    const wrong = invented(text, `${known}\n${question}`);
+    if (text && !wrong.length) return { text, language: p.language };
+    messages.push({ role: "assistant", content: text }, {
+      role: "user",
+      content: `${wrong.join(", ") || "That"} is not in the facts. Answer again using only numbers from the facts.`,
+    });
+  }
+  throw new Error("No answer matched the facts");
+}

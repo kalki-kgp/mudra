@@ -1,0 +1,42 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { facts, invented, numbers } from "../src/assistant.ts";
+import type { Entry } from "../src/ledger.ts";
+
+const e = (day: string, over: Partial<Entry>): Entry => ({
+  day, kind: "spent", amount: 100, title: "Tea", category: "food",
+  people: [], heads: null, my_share: null, ...over,
+});
+
+test("numbers are read in any script and comma style", () => {
+  assert.deepEqual(numbers("₹1,25,000 आणि ₹२,५०० and 3.5"), [125000, 2500, 3.5]);
+});
+
+test("a number that is not in the facts is caught", () => {
+  assert.deepEqual(invented("तुम्ही ₹4,200 खर्च केले", "spent ₹4,200"), []);
+  assert.deepEqual(invented("You spent ₹4,300", "spent ₹4,200"), [4300]);
+  assert.deepEqual(invented("2 more days", "nothing"), []);
+});
+
+test("a search only counts what matches", () => {
+  const book = [e("2026-12-01", {}), e("2026-12-02", { title: "Petrol", category: "transport", amount: 500 })];
+  const look = { from: "2026-12-01", to: "2026-12-31", category: null, person: null, words: "petrol" };
+  const lines = facts({ looks: [look], buy: null }, book, { opening: 0, goal: 0 }, "2026-12-10");
+  assert.match(lines.at(-1)!, /1 entries, spent ₹500/);
+});
+
+test("buying advice comes from the sums", () => {
+  const book = [e("2026-12-01", { kind: "received", amount: 1000 })];
+  const lines = facts({ looks: [], buy: 3000 }, book, { opening: 0, goal: 0 }, "2026-12-10");
+  assert.match(lines.at(-1)!, /No, money would run out.*short by ₹2,000/);
+});
+
+test("a loan is never listed among the biggest expenses", () => {
+  const book = [
+    e("2026-12-01", { title: "Loan", kind: "lent", amount: 5000, people: [{ name: "Amit", share: null }] }),
+    e("2026-12-02", { title: "Dinner", kind: "split", amount: 900, people: [{ name: "Riya", share: null }] }),
+  ];
+  const look = { from: "2026-12-01", to: "2026-12-31", category: null, person: null, words: null };
+  const lines = facts({ looks: [look], buy: null }, book, { opening: 0, goal: 0 }, "2026-12-10");
+  assert.match(lines.at(-1)!, /Biggest: Dinner ₹450 on 2026-12-02$/);
+});
