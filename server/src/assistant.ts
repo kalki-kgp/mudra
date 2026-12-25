@@ -4,7 +4,7 @@ import { chat, type Message } from "./sarvam.ts";
 import type { Engine } from "./understand.ts";
 
 const LANGUAGES = {
-  "mr-IN": "Marathi", "hi-IN": "Hindi", "en-IN": "Indian English", "te-IN": "Telugu", "ta-IN": "Tamil",
+  "mr-IN": "Marathi", "hi-IN": "Hindi", "en-IN": "plain English without any Hindi words", "te-IN": "Telugu", "ta-IN": "Tamil",
   "kn-IN": "Kannada", "gu-IN": "Gujarati", "bn-IN": "Bengali", "ml-IN": "Malayalam", "pa-IN": "Punjabi",
   "od-IN": "Odia",
 } as const;
@@ -67,7 +67,7 @@ export async function plan(key: string, question: string, today: string, entries
         role: "system",
         content: `You choose what to look up in a personal money book. Today is ${weekday(today)} ${today}.
 This month so far, the same days of last month, money in hand and who owes whom are always looked up, so leave those out.
-- language: the language the question is spoken in, even if written in Latin letters or mixed with English.
+- language: the language the question is spoken in, even if written in Latin letters or mixed with English. If every word is English, it is en-IN.
 - looks: extra searches, only if the question needs them: another period, one category, one person or one kind of thing. from and to are YYYY-MM-DD, both included. words is one English title from the list below. Unused filters are null.
 - buy: the price in rupees if they are asking whether to buy or afford something, else null.
 People: ${people.join(", ") || "none"}
@@ -193,6 +193,7 @@ export async function answer(
       content: `You are a friend who is good with money, talking to the user about their own money book. Reply in ${LANGUAGES[p.language]}, in its own script, the way people speak at home, keeping common English words like "budget".
 Answer the question in the first sentence. Add one useful sentence only if the facts support it. Two short sentences at most. No lists, no greeting, no emoji.
 Use only numbers from the facts, written as digits like ₹1,250. Never calculate a new number. Say dates the way people do, like "19 December" or "yesterday". Never mention "facts", "entries" or "records". Only if the answer really isn't below, say you don't have it in the book.
+You can only talk. Never say or promise that you wrote, saved, reminded or changed anything.
 
 Today is ${weekday(today)} ${today}.
 
