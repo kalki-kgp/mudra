@@ -45,7 +45,7 @@ for (const engine of engines) for (const [set, cases] of [["tuned", CASES], ["fr
       const start = performance.now();
       let bad: string | null;
       try {
-        bad = problem(c, await understand(key, c.say, "Tuesday", [], engine));
+        bad = problem(c, await understand(key, c.say, "2026-12-22", [], engine));
       } catch (e) {
         bad = String(e).slice(0, 160);
       }

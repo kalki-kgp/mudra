@@ -1,3 +1,4 @@
+import { addDays, weekday } from "./ledger.ts";
 import { CATEGORIES, KINDS, type Category, type Heard, type Kind, type Person } from "./money.ts";
 import { chat } from "./sarvam.ts";
 
@@ -55,7 +56,14 @@ const SCHEMA = {
   },
 };
 
-const prompt = (weekday: string, known: string[]) => `You turn one spoken sentence into money entries. The speaker is Indian and mixes Marathi, Hindi, English and other Indian languages. Copy amounts as spoken. Never add, split or subtract: other code does that.
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+/** The model looks a day up here, because it miscounts them. */
+const calendar = (today: string) => Array.from({ length: 32 }, (_, ago) => {
+  const day = addDays(today, -ago);
+  return `${weekday(day)}, ${Number(day.slice(8))} ${MONTHS[Number(day.slice(5, 7)) - 1]}: days_ago ${ago}`;
+}).join("\n");
+
+const prompt = (today: string, known: string[]) => `You turn one spoken sentence into money entries. The speaker is Indian and mixes Marathi, Hindi, English and other Indian languages. Copy amounts as spoken. Never add, split or subtract: other code does that.
 
 intent
 - "log": the speaker reports money that already moved.
@@ -79,7 +87,8 @@ One entry per payment. Fields:
 - category: the best fit.
 - heads: how many people share the bill including me, only if a number was said ("we were four", "चौघांत", "तीन लोगों में"), else null.
 - my_share: my part in rupees if it was said. The whole amount if a bill someone else paid was only for me. 0 if I paid only for others and all of it comes back to me. Else null.
-- days_ago: today 0, काल / कल (past) 1, परवा / परसों (past) 2. Today is ${weekday}; count back for weekday names.
+- days_ago: today 0, काल / कल (past) 1, परवा / परसों (past) 2. For a weekday or a date, find its line here and copy days_ago from it. A weekday means the latest one before today, also with "last".
+${calendar(today)}
 ${known.length ? `\nPeople already in the book: ${known.join(", ")}. Use the same spelling when it is the same person.` : ""}`;
 
 const asNumber = (v: unknown): number | null =>
@@ -115,13 +124,13 @@ export function clean(raw: unknown): Understood {
 }
 
 export async function understand(
-  key: string, text: string, weekday: string, known: string[], engine: Engine = DEFAULT_ENGINE,
+  key: string, text: string, today: string, known: string[], engine: Engine = DEFAULT_ENGINE,
 ): Promise<Understood> {
   const reply = await chat(key, {
     ...engine,
     max_tokens: 3000,
     messages: [
-      { role: "system", content: prompt(weekday, known) },
+      { role: "system", content: prompt(today, known) },
       { role: "user", content: text },
     ],
     response_format: { type: "json_schema", json_schema: { name: "money", strict: true, schema: SCHEMA } },

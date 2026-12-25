@@ -1,5 +1,5 @@
 import { answer, isLanguage, type Answer, type Language } from "./assistant.ts";
-import { addDays, weekday, type Entry, type Settings } from "./ledger.ts";
+import { addDays, type Entry, type Settings } from "./ledger.ts";
 import { effect, type Effect } from "./money.ts";
 import { speak, transcribe } from "./sarvam.ts";
 import { BACKUP_ENGINE, clean, DEFAULT_ENGINE, understand, type Understood } from "./understand.ts";
@@ -59,10 +59,10 @@ export async function readRequest(form: FormData): Promise<Request> {
 
 async function understandOrBackup(key: string, text: string, today: string, known: string[]): Promise<Understood> {
   try {
-    return await understand(key, text, weekday(today), known, DEFAULT_ENGINE);
+    return await understand(key, text, today, known, DEFAULT_ENGINE);
   } catch (error) {
     console.warn("understand: using the backup model", error);
-    return understand(key, text, weekday(today), known, BACKUP_ENGINE);
+    return understand(key, text, today, known, BACKUP_ENGINE);
   }
 }
 

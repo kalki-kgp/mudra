@@ -76,4 +76,11 @@ export const FRESH: Case[] = [
   { say: "माझ्याकडे किती पैसे उरलेत?", want: "ask" },
   { say: "Should I buy the 1200 headphones or wait", want: "ask" },
   { say: "आज मौसम अच्छा है", want: "none" },
+  // Days, looked up from Tuesday 22 December
+  { say: "Paid 300 for lunch last Friday", want: [["spent", 300, 300, {}, 4]] },
+  { say: "सोमवारी भाजीला 40 दिले", want: [["spent", 40, 40, {}, 1]] },
+  { say: "गुरुवार को petrol 500 का डलवाया", want: [["spent", 500, 500, {}, 5]] },
+  { say: "Wednesday ला haircut 250", want: [["spent", 250, 250, {}, 6]] },
+  { say: "12 तारखेला light bill 900 भरलं", want: [["spent", 900, 900, {}, 10]] },
+  { say: "I paid 650 for a cab on 28 November", want: [["spent", 650, 650, {}, 24]] },
 ];
