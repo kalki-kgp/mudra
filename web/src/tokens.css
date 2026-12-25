@@ -1,0 +1,79 @@
+/* The app icon's own colours: a cream coin going into a brown slot on marigold. */
+:root {
+  color-scheme: light dark;
+
+  --color-counter: oklch(80.5% 0.148 77);
+  --color-counter-2: oklch(86.5% 0.118 82);
+  --color-slot: oklch(29% 0.07 50);
+  --color-on-slot: oklch(96.5% 0.035 88);
+  --color-coin: oklch(96.5% 0.035 88);
+  --color-coin-ink: oklch(56% 0.135 62);
+  --color-on-counter: oklch(27% 0.065 50);
+  --color-on-counter-2: oklch(36% 0.075 52);
+
+  --color-paper: oklch(98.6% 0.005 80);
+  --color-paper-2: oklch(95% 0.01 80);
+  --color-ink: oklch(25% 0.03 52);
+  --color-ink-2: oklch(46% 0.032 56);
+  --color-rule: oklch(88.5% 0.012 75);
+  --color-accent: oklch(52% 0.125 58);
+  --color-bar: oklch(66% 0.14 68);
+  --color-fresh: oklch(93% 0.06 85);
+  --color-in: oklch(45% 0.11 152);
+  --color-danger: oklch(49% 0.17 28);
+  --color-shade: oklch(20% 0.04 50 / 0.5);
+
+  --font-body: Anek, system-ui, sans-serif;
+  --stretch-display: 112%;
+
+  --text-xs: 0.875rem;
+  --text-s: 1rem;
+  --text-m: 1.125rem;
+  --text-l: 1.375rem;
+  --text-xl: clamp(1.625rem, 1.3rem + 1.2vw, 2.125rem);
+  --text-display: clamp(2.75rem, 2rem + 2.6vw, 4rem);
+  --text-money: clamp(3rem, 2.2rem + 3.4vw, 4.75rem);
+
+  --space-2xs: 0.25rem;
+  --space-xs: 0.5rem;
+  --space-s: 0.75rem;
+  --space-m: 1rem;
+  --space-l: 1.5rem;
+  --space-xl: 2.5rem;
+  --space-2xl: 4rem;
+
+  --radius-s: 0.5rem;
+  --radius-m: 0.875rem;
+  --radius-full: 999px;
+
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-in: cubic-bezier(0.6, 0, 0.9, 0.4);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-quick: 140ms;
+  --dur-coin: 420ms;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-counter: oklch(30% 0.055 55);
+    --color-counter-2: oklch(38% 0.06 58);
+    --color-slot: oklch(15% 0.03 50);
+    --color-on-slot: oklch(94% 0.03 85);
+    --color-coin: oklch(80.5% 0.148 77);
+    --color-coin-ink: oklch(32% 0.075 50);
+    --color-on-counter: oklch(95% 0.025 85);
+    --color-on-counter-2: oklch(83% 0.04 80);
+
+    --color-paper: oklch(18.5% 0.012 60);
+    --color-paper-2: oklch(24% 0.015 60);
+    --color-ink: oklch(94% 0.012 85);
+    --color-ink-2: oklch(74% 0.02 75);
+    --color-rule: oklch(32% 0.016 62);
+    --color-accent: oklch(80% 0.135 77);
+    --color-bar: oklch(62% 0.125 70);
+    --color-fresh: oklch(31% 0.05 70);
+    --color-in: oklch(78% 0.13 152);
+    --color-danger: oklch(74% 0.14 28);
+    --color-shade: oklch(8% 0.02 50 / 0.65);
+  }
+}
