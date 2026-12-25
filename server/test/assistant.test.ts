@@ -41,6 +41,11 @@ test("no buying advice when the book doesn't know the money in hand", () => {
   assert.match(lines.at(-1)!, /can't be judged yet/);
 });
 
+test("a new book that was never told the money in hand gives no advice, but ₹0 is an answer", () => {
+  assert.match(facts({ looks: [], buy: 1500 }, [], { opening: null, goal: 0 }, "2026-12-10").at(-1)!, /can't be judged yet/);
+  assert.match(facts({ looks: [], buy: 1500 }, [], { opening: 0, goal: 0 }, "2026-12-10").at(-1)!, /No, money would run out/);
+});
+
 test("an answer is in the script of its language", () => {
   assert.ok(inOwnScript("हो, तू ₹3,000 चे shoes घेऊ शकतोस.", "mr-IN"));
   assert.ok(inOwnScript("You spent ₹400 on भाजी this month.", "en-IN"));

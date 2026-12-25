@@ -34,7 +34,11 @@ enum Server {
     }()
 
     private struct Meta: Encodable {
-        struct Settings: Encodable { var opening: Double; var goal: Double }
+        struct Settings: Encodable {
+            /// Left out until the person has said it, so there is no advice on a guess.
+            var opening: Double?
+            var goal: Double
+        }
         var today: String
         var entries: [Said]
         var settings: Settings
@@ -42,7 +46,7 @@ enum Server {
 
     static func listen(_ words: Words, day: String, book: [Said], opening: Double, goal: Double) async throws -> Reply {
         let meta = try JSONEncoder().encode(
-            Meta(today: day, entries: book, settings: .init(opening: opening, goal: goal)))
+            Meta(today: day, entries: book, settings: .init(opening: opening == 0 ? nil : opening, goal: goal)))
         let boundary = UUID().uuidString
         var body = Data()
         func part(_ header: String, _ data: Data) {

@@ -1,4 +1,4 @@
-import { addDays, balances, between, canBuy, isDay, month, pocket, total, weekday, type Entry, type Settings, type Verdict } from "./ledger.ts";
+import { addDays, balances, between, canBuy, isDay, knowsMoney, month, pocket, total, weekday, type Entry, type Settings, type Verdict } from "./ledger.ts";
 import { CATEGORIES, type Category } from "./money.ts";
 import { chat, type Message } from "./sarvam.ts";
 import type { Engine } from "./understand.ts";
@@ -94,15 +94,12 @@ function byCategory(categories: Partial<Record<Category, number>>): string {
   return rows.map(([name, paise]) => `${name} ${rs(paise)}`).join(", ") || "nothing";
 }
 
-/** Nobody has less than nothing in hand, so below zero the book is missing some money. */
-const knowsMoney = (entries: Entry[], settings: Settings) => pocket(entries, settings) >= 0;
-
 /** Everything the answer may use, worked out by code. */
 export function facts(p: Pick<Plan, "looks" | "buy">, entries: Entry[], settings: Settings, today: string): string[] {
   const m = month(entries, today);
   const lines = [
     knowsMoney(entries, settings) ? `In hand now: ${rs(pocket(entries, settings))}`
-      : "In hand now: not known. More went out than the book says came in, so they still have to set the money they have now in Settings",
+      : "In hand now: not known. They still have to set the money they have now in Settings",
     `This month so far: earned ${rs(m.now.income)}, spent ${rs(m.now.spend)} (${byCategory(m.now.categories)})`,
     m.before.count
       ? `Same days last month: spent ${rs(m.before.spend)} (${byCategory(m.before.categories)})`

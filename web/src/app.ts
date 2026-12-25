@@ -3,7 +3,7 @@ import { addDays, month, type Verdict } from "../../server/src/ledger.ts";
 import type { Reply } from "../../server/src/listen.ts";
 import { CATEGORIES, KINDS, type Category, type Kind } from "../../server/src/money.ts";
 import {
-  about, categoryName, dayText, dayTitle, detail, effectOf, emptyBook, exampleBook, KIND_NAMES, lastOfMonth, line, loadMine,
+  about, categoryName, dayText, dayTitle, detail, effectOf, emptyBook, exampleBook, KIND_NAMES, knowsMoney, lastOfMonth, line, loadMine,
   needsPerson, onPaceToKeep, peopleIn, pocket, rupees, saveMine, shownPaise, today, type Book, type Line,
 } from "./book.ts";
 import { byId, h } from "./dom.ts";
@@ -14,7 +14,7 @@ import { record, Silent, Speaker, type Recording } from "./voice.ts";
 
 type Which = "example" | "mine";
 const books: Record<Which, Book> = { example: exampleBook(today()), mine: loadMine() ?? emptyBook() };
-let which: Which = books.mine.entries.length || books.mine.settings.opening ? "mine" : "example";
+let which: Which = books.mine.entries.length || books.mine.settings.opening !== null ? "mine" : "example";
 const book = () => books[which];
 /** False once this browser has refused to save. The book then lives as long as the page. */
 let canSave = true;
@@ -346,7 +346,7 @@ function renderHand(): void {
       figure("Spent this month", m.now.spend),
       figure("Earned this month", m.now.income)),
     ...(pace ? [h("p", {}, pace)] : []),
-    ...(paise < 0 || (!b.entries.length && !b.settings.opening) ? [h("p", {}, "Mudra can't tell you what you can afford until it knows how much money you have now. ",
+    ...(!knowsMoney(b.entries, b.settings) ? [h("p", {}, "Mudra can't tell you what you can afford until it knows how much money you have now. ",
       h("button", { type: "button", className: "quiet", onclick: openSettings }, "Set it"))] : []),
   );
 }
@@ -505,9 +505,7 @@ function openDialog(title: string, save: () => string | null, ...body: (HTMLElem
 function openSettings(): void {
   const name = which;
   const b = books[name];
-  const has = pocket(b.entries, b.settings) / 100;
-  const isNew = !b.entries.length && !b.settings.opening;
-  const hand = moneyInput(isNew || has < 0 ? null : has, { placeholder: "0" });
+  const hand = moneyInput(knowsMoney(b.entries, b.settings) ? pocket(b.entries, b.settings) / 100 : null, { placeholder: "0" });
   const goal = moneyInput(b.settings.goal || null, { placeholder: "0", step: "1" });
   const asShown = hand.value;
   openDialog("Settings", () => {

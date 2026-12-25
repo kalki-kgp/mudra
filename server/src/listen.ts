@@ -53,7 +53,7 @@ export async function readRequest(form: FormData): Promise<Request> {
   return {
     audio: file, text, today: meta.today, entries,
     settings: {
-      opening: typeof settings.opening === "number" && Number.isFinite(settings.opening) ? settings.opening : 0,
+      opening: typeof settings.opening === "number" && Number.isFinite(settings.opening) ? settings.opening : null,
       goal: number(settings.goal),
     },
   };

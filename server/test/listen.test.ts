@@ -21,3 +21,11 @@ test("an entry on a day that doesn't exist is left out", async () => {
   const r = await readRequest(form({ today: "2026-12-26", entries: [{ ...tea, day: "2026-02-31" }, { ...tea, day: "2026-12-25" }] }));
   assert.deepEqual(r.entries.map((e) => e.day), ["2026-12-25"]);
 });
+
+test("money in hand can be zero, below zero or not told", async () => {
+  const opening = async (settings: object) => (await readRequest(form({ today: "2026-12-26", settings }))).settings.opening;
+  assert.equal(await opening({ opening: 0 }), 0);
+  assert.equal(await opening({ opening: -250.5 }), -250.5);
+  assert.equal(await opening({ opening: null }), null);
+  assert.equal(await opening({}), null);
+});

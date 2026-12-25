@@ -1,4 +1,4 @@
-import { addDays, balances, canBuy, month, pocket, type Entry, type Settings } from "../../server/src/ledger.ts";
+import { addDays, balances, canBuy, knowsMoney, month, pocket, type Entry, type Settings } from "../../server/src/ledger.ts";
 import { effect, toPaise, type Category, type Effect, type Kind } from "../../server/src/money.ts";
 
 export interface Line extends Entry {
@@ -95,7 +95,7 @@ export function onPaceToKeep(book: Book, day: string): number | null {
 
 const KEY = "mudra.book";
 
-export const emptyBook = (): Book => ({ entries: [], settings: { opening: 0, goal: 0 } });
+export const emptyBook = (): Book => ({ entries: [], settings: { opening: null, goal: 0 } });
 
 /** null when nothing is saved, or when a private window refuses storage. */
 export function loadMine(): Book | null {
@@ -145,7 +145,7 @@ export function exampleBook(day: string): Book {
   add(addDays(lastMonth, 12), "Shirt", 1400, "shopping");
 
   // Money in hand is set so that ₹3,000 shoes are affordable but miss the goal, on any date.
-  const settings: Settings = { opening: 0, goal: 10_000 };
+  const settings = { opening: 0, goal: 10_000 } satisfies Settings;
   const spare = canBuy(entries, settings, day, 3_000).left / 100 - settings.goal * 0.7;
   if (spare < 0) settings.opening = Math.ceil(-spare / 100) * 100;
   else if (spare >= 100) add(addDays(thisMonth, -1), "Phone", Math.floor(spare / 100) * 100, "shopping");
@@ -153,4 +153,4 @@ export function exampleBook(day: string): Book {
   return { entries, settings };
 }
 
-export { pocket };
+export { knowsMoney, pocket };

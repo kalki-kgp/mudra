@@ -7,8 +7,8 @@ export interface Entry extends Omit<Heard, "days_ago"> {
 }
 
 export interface Settings {
-  /** Rupees the person had before the first entry. Below zero if later entries already explain more. */
-  opening: number;
+  /** Rupees the person had before the first entry. Below zero if later entries already explain more, null until they say. */
+  opening: number | null;
   /** Rupees they want to keep each month. 0 when not set. */
   goal: number;
 }
@@ -69,8 +69,12 @@ export function pocket(entries: Entry[], settings: Settings): number {
   return entries.reduce((sum, e) => {
     const x = effect({ ...e, days_ago: 0 });
     return sum + x.in - x.out;
-  }, toPaise(settings.opening));
+  }, toPaise(settings.opening ?? 0));
 }
+
+/** False for a new book, and below zero: nobody has less than nothing, so the book is missing some money. */
+export const knowsMoney = (entries: Entry[], settings: Settings) =>
+  pocket(entries, settings) >= 0 && (settings.opening !== null || entries.length > 0);
 
 export interface Month {
   now: Total;
