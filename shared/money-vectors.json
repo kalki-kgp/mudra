@@ -1,0 +1,17 @@
+[
+  {"name":"plain spend","heard":{"kind":"spent","amount":80},"effect":{"out":8000,"in":0,"spend":8000,"income":0,"debts":[]}},
+  {"name":"paise survive","heard":{"kind":"spent","amount":99.99},"effect":{"out":9999,"in":0,"spend":9999,"income":0,"debts":[]}},
+  {"name":"salary","heard":{"kind":"received","amount":5000},"effect":{"out":0,"in":500000,"spend":0,"income":500000,"debts":[]}},
+  {"name":"half with Rahul","heard":{"kind":"split","amount":1250,"people":[{"name":"Rahul","share":null}]},"effect":{"out":125000,"in":0,"spend":62500,"income":0,"debts":[{"name":"Rahul","paise":62500}]}},
+  {"name":"three ways, uneven","heard":{"kind":"split","amount":100,"people":[{"name":"A","share":null},{"name":"B","share":null}]},"effect":{"out":10000,"in":0,"spend":3334,"income":0,"debts":[{"name":"A","paise":3333},{"name":"B","paise":3333}]}},
+  {"name":"stated part","heard":{"kind":"split","amount":900,"people":[{"name":"Riya","share":200}]},"effect":{"out":90000,"in":0,"spend":70000,"income":0,"debts":[{"name":"Riya","paise":20000}]}},
+  {"name":"four heads, one named","heard":{"kind":"split","amount":800,"heads":4,"people":[{"name":"Sam","share":null}]},"effect":{"out":80000,"in":0,"spend":20000,"income":0,"debts":[{"name":"Sam","paise":20000},{"name":"Friends","paise":40000}]}},
+  {"name":"six heads, none named","heard":{"kind":"split","amount":2400,"heads":6},"effect":{"out":240000,"in":0,"spend":40000,"income":0,"debts":[{"name":"Friends","paise":200000}]}},
+  {"name":"all of it for Aai","heard":{"kind":"split","amount":500,"my_share":0,"people":[{"name":"Aai","share":null}]},"effect":{"out":50000,"in":0,"spend":0,"income":0,"debts":[{"name":"Aai","paise":50000}]}},
+  {"name":"they paid for three","heard":{"kind":"they_paid","amount":900,"heads":3,"people":[{"name":"Rahul","share":null}]},"effect":{"out":0,"in":0,"spend":30000,"income":0,"debts":[{"name":"Rahul","paise":-30000}]}},
+  {"name":"they paid all of mine","heard":{"kind":"they_paid","amount":180,"my_share":180,"people":[{"name":"Vikram","share":null}]},"effect":{"out":0,"in":0,"spend":18000,"income":0,"debts":[{"name":"Vikram","paise":-18000}]}},
+  {"name":"lent","heard":{"kind":"lent","amount":2500,"people":[{"name":"Amit","share":null}]},"effect":{"out":250000,"in":0,"spend":0,"income":0,"debts":[{"name":"Amit","paise":250000}]}},
+  {"name":"got back","heard":{"kind":"got_back","amount":2500,"people":[{"name":"Amit","share":null}]},"effect":{"out":0,"in":250000,"spend":0,"income":0,"debts":[{"name":"Amit","paise":-250000}]}},
+  {"name":"borrowed","heard":{"kind":"borrowed","amount":1000,"people":[{"name":"Sagar","share":null}]},"effect":{"out":0,"in":100000,"spend":0,"income":0,"debts":[{"name":"Sagar","paise":-100000}]}},
+  {"name":"paid back","heard":{"kind":"paid_back","amount":1000,"people":[{"name":"Sagar","share":null}]},"effect":{"out":100000,"in":0,"spend":0,"income":0,"debts":[{"name":"Sagar","paise":100000}]}}
+]
