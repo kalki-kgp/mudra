@@ -89,7 +89,8 @@ export function month(entries: Entry[], today: string): Month {
   const now = total(between(entries, start, today));
   const fixed = (now.categories.rent ?? 0) + (now.categories.bills ?? 0);
   // A book begun this month has fewer days to go by, but one dear first day is not a habit either.
-  const first = entries.reduce((min, e) => (e.day < min ? e.day : min), today);
+  // A debt from before moved no money, so its day doesn't show the book was in use then.
+  const first = entries.reduce((min, e) => (e.day < min && e.kind !== "owes_me" && e.kind !== "i_owe" ? e.day : min), today);
   const known = Math.round((utc(today) - utc(first)) / DAY) + 1;
   const days = Math.min(dayOfMonth, Math.max(7, known));
   return {

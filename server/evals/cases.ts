@@ -87,6 +87,7 @@ export const FRESH: Case[] = [
   { say: "Amit owes me 700", want: [["owes_me", 700, 0, { Amit: 700 }]] },
   { say: "मला सागरचे 300 द्यायचे आहेत", want: [["i_owe", 300, 0, { Sagar: -300 }]] },
   { say: "राहुल से 1500 लेने हैं", want: [["owes_me", 1500, 0, { Rahul: 1500 }]] },
+  { say: "मुझे अमित को कल 500 देने हैं", want: [["i_owe", 500, 0, { Amit: -500 }]] },
   // Not a payment in rupees that happened
   { say: "Will pay 500 to the maid tomorrow", want: "none" },
   { say: "Paid 20 dollars for the domain", want: "none" },

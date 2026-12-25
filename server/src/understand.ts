@@ -113,6 +113,8 @@ export function clean(raw: unknown): Understood {
       if (name) people.push({ name, share: asNumber(p.share) });
     }
     const heads = asNumber(e.heads);
+    // An open debt is true today. Its "कल" is the day it will be paid, and the same word means yesterday.
+    const isOpen = e.kind === "owes_me" || e.kind === "i_owe";
     entries.push({
       kind: e.kind as Kind,
       amount,
@@ -121,7 +123,7 @@ export function clean(raw: unknown): Understood {
       people,
       heads: heads && heads >= 2 ? Math.round(heads) : null,
       my_share: asNumber(e.my_share),
-      days_ago: Math.min(MOST_DAYS_AGO, Math.round(asNumber(e.days_ago) ?? 0)),
+      days_ago: isOpen ? 0 : Math.min(MOST_DAYS_AGO, Math.round(asNumber(e.days_ago) ?? 0)),
     });
   }
   if (r.intent === "ask") return { intent: "ask", entries: [] };

@@ -64,4 +64,9 @@ test("a book begun today doesn't spread its first day over the whole month", () 
   assert.equal(month([e("2026-12-17", { amount: 700 }), e("2026-12-26", { amount: 300 })], "2026-12-26").dailyPace, 10000);
 });
 
+test("an old debt doesn't make a new book look old", () => {
+  const list = [e("2026-11-02", { kind: "owes_me", people: amit }), e("2026-12-26", { amount: 700 })];
+  assert.equal(month(list, "2026-12-26").dailyPace, 10000);
+});
+
 test("weekday", () => assert.equal(weekday("2026-12-22"), "Tuesday"));
