@@ -4,7 +4,7 @@ import type { Reply } from "../../server/src/listen.ts";
 import { CATEGORIES, KINDS, type Category, type Kind } from "../../server/src/money.ts";
 import {
   about, categoryName, dayText, dayTitle, detail, effectOf, emptyBook, exampleBook, KIND_NAMES, knowsMoney, lastOfMonth, line, loadMine,
-  needsPerson, onPaceToKeep, peopleIn, pocket, rupees, saveMine, shownPaise, today, type Book, type Line,
+  needsPerson, onPaceToKeep, partsProblem, peopleIn, pocket, rupees, saveMine, shownPaise, today, type Book, type Line,
 } from "./book.ts";
 import { byId, h } from "./dom.ts";
 import { MEANING, SAMPLES } from "./samples.ts";
@@ -297,7 +297,8 @@ function renderVoice(): void {
 /** The sums behind "can I buy it", as code worked them out. */
 function working(v: Verdict): HTMLElement {
   const end = lastOfMonth(today().slice(0, 7));
-  const whole = (paise: number) => Math.round(paise / 100) * 100;
+  // The usual spending is an estimate, so paise beside it would only be noise. Without it the sum is exact.
+  const whole = (paise: number) => (v.restOfMonth ? Math.round(paise / 100) * 100 : paise);
   const [inHand, price, left] = [whole(v.inHand), whole(v.price), whole(v.left)];
   // Worked back from the rounded rows, so the column adds up to the rupee.
   const rest = inHand - price - left;
@@ -576,20 +577,11 @@ function openEditor(entry: Line | null): void {
       my_share: shared && mine.value ? Number(mine.value) : null,
     };
   };
-  /** Parts must fit in the bill. When everyone's part is given, they must make up all of it. */
-  const checkParts = () => {
-    const x = read();
-    const parts = x.people.reduce((sum, p) => sum + (p.share ?? 0), 0) + (x.my_share ?? 0);
-    const everyone = x.kind === "split" && x.my_share !== null && x.people.length > 0
-      && x.people.every((p) => p.share !== null) && (x.heads ?? 0) <= x.people.length + 1;
-    amount.setCustomValidity(parts > x.amount ? "The parts add up to more than the bill."
-      : everyone && parts < x.amount ? `The parts add up to ${rupees(Math.round(parts * 100))}. Leave one empty to give it the rest.` : "");
-  };
 
   openDialog(entry ? "Change entry" : "Add an entry", () => {
-    checkParts();
-    if (!amount.reportValidity()) return null;
     const next = read();
+    amount.setCustomValidity(partsProblem(next) ?? "");
+    if (!amount.reportValidity()) return null;
     fresh = new Set([next.id]);
     change(name, (b) => {
       const at = b.entries.findIndex((x) => x.id === next.id);

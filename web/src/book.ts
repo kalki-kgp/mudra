@@ -57,6 +57,16 @@ export function dayTitle(day: string): string {
   return dayText(day, { weekday: "long", day: "numeric", month: "long" });
 }
 
+/** Why the parts of a shared bill don't fit it, or null. Counted in paise, because decimals don't add up exactly. */
+export function partsProblem(e: Entry): string | null {
+  const bill = toPaise(e.amount);
+  const parts = e.people.reduce((sum, p) => sum + toPaise(p.share ?? 0), toPaise(e.my_share ?? 0));
+  if (parts > bill) return "The parts add up to more than the bill.";
+  const everyone = e.kind === "split" && e.my_share !== null && e.people.length > 0
+    && e.people.every((p) => p.share !== null) && (e.heads ?? 0) <= e.people.length + 1;
+  return everyone && parts < bill ? `The parts add up to ${rupees(parts)}. Leave one empty to give it the rest.` : null;
+}
+
 const list = (names: string[]) => new Intl.ListFormat("en-IN").format(names);
 
 /** What an entry means for the people in it. */

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { detail, exampleBook, lastOfMonth, line, peopleIn, rupees } from "../../web/src/book.ts";
+import { detail, exampleBook, lastOfMonth, line, partsProblem, peopleIn, rupees } from "../../web/src/book.ts";
 import { addDays, canBuy, type Entry } from "../src/ledger.ts";
 
 const e = (over: Partial<Entry>): Entry => ({
@@ -15,6 +15,21 @@ test("on any day of the year, the example's shoes are affordable but miss the go
     assert.equal(canBuy(entries, settings, day, 3_000).verdict, "tight", day);
     assert.ok(entries.every((x) => x.day <= day), day);
   }
+});
+
+test("parts of a bill are checked to the paisa", () => {
+  const split = (amount: number, theirs: number | null, mine: number | null) =>
+    partsProblem(e({ kind: "split", amount, my_share: mine, people: [{ name: "Rahul", share: theirs }] }));
+  for (let bill = 2; bill <= 60_000; bill += 7) {
+    for (const part of [1, Math.floor(bill / 3), Math.floor(bill / 2), bill - 1]) {
+      const [amount, theirs, mine] = [bill / 100, part / 100, (bill - part) / 100];
+      assert.equal(split(amount, theirs, mine), null, `${amount} = ${theirs} + ${mine}`);
+      assert.match(split(amount, theirs, mine + 0.01)!, /more than the bill/);
+      assert.match(split(amount, theirs, (bill - part - 1) / 100)!, /Leave one empty/);
+    }
+  }
+  assert.equal(split(392.29, 187.34, 204.95), null);
+  assert.equal(split(1200, 500, null), null);
 });
 
 test("the last day of a month", () => {
