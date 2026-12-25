@@ -1,0 +1,23 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { BadRequest, readRequest } from "../src/listen.ts";
+
+const form = (meta: object) => {
+  const f = new FormData();
+  f.set("text", "tea 20");
+  f.set("meta", JSON.stringify(meta));
+  return f;
+};
+const tea = { kind: "spent", amount: 20, title: "Tea", category: "food", people: [], heads: null, my_share: null };
+
+test("a day that doesn't exist is refused, not crashed on", async () => {
+  for (const today of ["2026-13-01", "2026-02-30", "2026-00-10", "9999-99-99", "today", null]) {
+    await assert.rejects(readRequest(form({ today })), BadRequest, String(today));
+  }
+  assert.equal((await readRequest(form({ today: "2028-02-29" }))).today, "2028-02-29");
+});
+
+test("an entry on a day that doesn't exist is left out", async () => {
+  const r = await readRequest(form({ today: "2026-12-26", entries: [{ ...tea, day: "2026-02-31" }, { ...tea, day: "2026-12-25" }] }));
+  assert.deepEqual(r.entries.map((e) => e.day), ["2026-12-25"]);
+});

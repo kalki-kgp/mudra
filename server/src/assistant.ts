@@ -1,4 +1,4 @@
-import { addDays, balances, between, canBuy, month, pocket, total, weekday, type Entry, type Settings, type Verdict } from "./ledger.ts";
+import { addDays, balances, between, canBuy, isDay, month, pocket, total, weekday, type Entry, type Settings, type Verdict } from "./ledger.ts";
 import { CATEGORIES, type Category } from "./money.ts";
 import { chat, type Message } from "./sarvam.ts";
 import type { Engine } from "./understand.ts";
@@ -54,8 +54,6 @@ const PLAN_SCHEMA = {
   },
 };
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
-
 export async function plan(key: string, question: string, today: string, entries: Entry[]): Promise<Plan> {
   const people = [...new Set(entries.flatMap((e) => e.people.map((p) => p.name)))];
   const titles = [...new Set(entries.map((e) => e.title))].slice(0, 150);
@@ -81,7 +79,7 @@ Titles: ${titles.join(", ") || "none"}`,
   return {
     language: isLanguage(raw?.language) ? raw.language : "en-IN",
     looks: (Array.isArray(raw?.looks) ? raw.looks : [])
-      .filter((l) => DATE.test(l?.from) && DATE.test(l?.to)).slice(0, 4),
+      .filter((l) => isDay(l?.from) && isDay(l?.to)).slice(0, 4),
     buy: typeof raw?.buy === "number" && raw.buy > 0 ? raw.buy : null,
   };
 }

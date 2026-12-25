@@ -93,6 +93,9 @@ One entry per payment. Fields:
 ${calendar(today)}
 ${known.length ? `\nPeople already in the book: ${known.join(", ")}. Use the same spelling when it is the same person.` : ""}`;
 
+/** Ten years. A slip of the model must not leave the calendar. */
+const MOST_DAYS_AGO = 3650;
+
 const asNumber = (v: unknown): number | null =>
   typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
 
@@ -118,7 +121,7 @@ export function clean(raw: unknown): Understood {
       people,
       heads: heads && heads >= 2 ? Math.round(heads) : null,
       my_share: asNumber(e.my_share),
-      days_ago: Math.round(asNumber(e.days_ago) ?? 0),
+      days_ago: Math.min(MOST_DAYS_AGO, Math.round(asNumber(e.days_ago) ?? 0)),
     });
   }
   if (r.intent === "ask") return { intent: "ask", entries: [] };

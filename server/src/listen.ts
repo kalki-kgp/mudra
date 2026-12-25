@@ -1,5 +1,5 @@
 import { answer, isLanguage, type Answer, type Language } from "./assistant.ts";
-import { addDays, type Entry, type Settings } from "./ledger.ts";
+import { addDays, isDay, type Entry, type Settings } from "./ledger.ts";
 import { effect, type Effect } from "./money.ts";
 import { speak, transcribe } from "./sarvam.ts";
 import { BACKUP_ENGINE, clean, DEFAULT_ENGINE, understand, type Understood } from "./understand.ts";
@@ -20,7 +20,6 @@ export type Reply =
 
 export class BadRequest extends Error {}
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_ENTRIES = 5000;
 /** 30 s, Saaras's limit, is well below this in any codec a phone records. */
 const MAX_AUDIO = 6_000_000;
@@ -40,13 +39,13 @@ export async function readRequest(form: FormData): Promise<Request> {
   if (file && file.size > MAX_AUDIO) throw new BadRequest("recording is too long");
   const text = String(form.get("text") ?? "").trim().slice(0, 1000);
   if (!file && !text) throw new BadRequest("nothing was said");
-  if (typeof meta.today !== "string" || !DATE.test(meta.today)) throw new BadRequest("today is missing");
+  if (!isDay(meta.today)) throw new BadRequest("today is missing");
 
   const entries: Entry[] = [];
   for (const raw of (Array.isArray(meta.entries) ? meta.entries : []).slice(-MAX_ENTRIES)) {
     const day = (raw as { day?: unknown } | null)?.day;
     const [entry] = clean({ entries: [raw] }).entries;
-    if (!entry || typeof day !== "string" || !DATE.test(day)) continue;
+    if (!entry || !isDay(day)) continue;
     const { days_ago: _, ...rest } = entry;
     entries.push({ ...rest, day });
   }

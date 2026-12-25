@@ -16,6 +16,9 @@ export interface Settings {
 const DAY = 86_400_000;
 const utc = (day: string) => Date.parse(`${day}T00:00:00Z`);
 export const addDays = (day: string, n: number) => new Date(utc(day) + n * DAY).toISOString().slice(0, 10);
+/** A real day, so neither "2026-13-01" nor "2026-02-30". */
+export const isDay = (v: unknown): v is string =>
+  typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(utc(v)) && addDays(v, 0) === v;
 export const weekday = (day: string) =>
   new Date(utc(day)).toLocaleDateString("en-GB", { weekday: "long", timeZone: "UTC" });
 const monthStart = (day: string) => `${day.slice(0, 7)}-01`;
