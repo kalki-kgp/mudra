@@ -1,0 +1,145 @@
+import { addDays, balances, canBuy, month, pocket, type Entry, type Settings } from "../../server/src/ledger.ts";
+import { effect, type Category, type Effect, type Kind } from "../../server/src/money.ts";
+
+export interface Line extends Entry {
+  id: string;
+}
+export interface Book {
+  entries: Line[];
+  settings: Settings;
+}
+
+export const KIND_NAMES: Record<Kind, string> = {
+  spent: "Spent", received: "Received", split: "I paid, others owe me", they_paid: "They paid, I owe",
+  lent: "Lent", borrowed: "Borrowed", got_back: "Got back", paid_back: "Paid back",
+};
+/** Kinds that mean nothing without another person. */
+export const needsPerson = (kind: Kind) => kind !== "spent" && kind !== "received";
+export const categoryName = (c: Category) => (c[0] ?? "").toUpperCase() + c.slice(1);
+
+export const effectOf = (e: Entry): Effect => effect({ ...e, days_ago: 0 });
+
+export const line = (e: Entry): Line => ({
+  id: crypto.randomUUID(), day: e.day, kind: e.kind, amount: e.amount, title: e.title, category: e.category,
+  people: e.people, heads: e.heads, my_share: e.my_share,
+});
+
+/** ₹1,250, with paise only when there are some. */
+export function rupees(paise: number): string {
+  const digits = paise % 100 === 0 ? 0 : 2;
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency", currency: "INR", minimumFractionDigits: digits, maximumFractionDigits: digits,
+  }).format(paise / 100);
+}
+/** ₹1,250, for estimates where paise would only be noise. */
+export const about = (paise: number) => rupees(Math.round(paise / 100) * 100);
+
+const pad = (n: number) => String(n).padStart(2, "0");
+export function today(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+export const lastOfMonth = (monthText: string) => addDays(`${addDays(`${monthText}-01`, 31).slice(0, 7)}-01`, -1);
+
+/** A day is a date and not a moment, so it is always formatted in UTC. */
+export const dayText = (day: string, style: Intl.DateTimeFormatOptions) =>
+  new Date(`${day}T00:00:00Z`).toLocaleDateString("en-IN", { ...style, timeZone: "UTC" });
+export function dayTitle(day: string): string {
+  if (day === today()) return "Today";
+  if (day === addDays(today(), -1)) return "Yesterday";
+  return dayText(day, { weekday: "long", day: "numeric", month: "long" });
+}
+
+const list = (names: string[]) => new Intl.ListFormat("en-IN").format(names);
+
+/** What an entry means for the people in it. */
+export function detail(e: Entry): string | null {
+  const x = effectOf(e);
+  const names = list(x.debts.map((d) => d.name));
+  if (!x.debts.length) return null;
+  switch (e.kind) {
+    case "split": {
+      const first = x.debts[0]!.paise;
+      if (x.debts.length === 1) return `${names} ${names === "Friends" ? "owe" : "owes"} you ${rupees(first)}`;
+      return x.debts.every((d) => d.paise === first)
+        ? `${names} owe you ${rupees(first)} each`
+        : `${names} owe you ${rupees(x.debts.reduce((sum, d) => sum + d.paise, 0))}`;
+    }
+    case "they_paid": return `${names} paid, you owe ${rupees(x.spend)}`;
+    case "lent": return `Lent to ${names}`;
+    case "borrowed": return `Borrowed from ${names}`;
+    case "got_back": return `${names} paid you back`;
+    case "paid_back": return `Paid back to ${names}`;
+    default: return null;
+  }
+}
+
+export const peopleIn = (book: Book) =>
+  [...balances(book.entries)].map(([name, paise]) => ({ name, paise }))
+    .sort((a, b) => Math.abs(b.paise) - Math.abs(a.paise) || a.name.localeCompare(b.name));
+
+/** Paise kept by the end of the month at the present pace. null before anything is earned. */
+export function onPaceToKeep(book: Book, day: string): number | null {
+  const m = month(book.entries, day);
+  return m.now.income ? m.now.income - m.now.spend - m.dailyPace * m.daysLeft : null;
+}
+
+const KEY = "mudra.book";
+
+export function loadMine(): Book {
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? "null") as Book | null;
+    if (saved && Array.isArray(saved.entries)) return saved;
+  } catch {
+    // Private windows can refuse storage. The book then lasts as long as the page.
+  }
+  return { entries: [], settings: { opening: 0, goal: 0 } };
+}
+
+/** False when the browser refused, so the page can say so. */
+export function saveMine(book: Book): boolean {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(book));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Two made-up months up to today, so there is something to ask about. */
+export function exampleBook(day: string): Book {
+  const thisMonth = `${day.slice(0, 7)}-01`;
+  const lastMonth = `${addDays(thisMonth, -1).slice(0, 7)}-01`;
+  const entries: Line[] = [];
+  const add = (on: string, title: string, amount: number, category: Category, kind: Kind = "spent", people: string[] = []) => {
+    if (on > day) return;
+    entries.push(line({
+      day: on, kind, amount, title, category, people: people.map((name) => ({ name, share: null })), heads: null, my_share: null,
+    }));
+  };
+  for (const start of [lastMonth, thisMonth]) {
+    add(start, "Salary", 32_000, "salary", "received");
+    add(start, "Rent", 11_000, "rent");
+  }
+  for (let d = 0, on = lastMonth; on <= day; d++, on = addDays(on, 1)) {
+    if (d % 2 === 0) add(on, "Auto", 60 + ((d * 7) % 5) * 15, "transport");
+    if (d % 3 === 1) add(on, "Swiggy", (on < thisMonth ? 190 : 320) + ((d * 11) % 7) * 20, "food");
+    if (d % 4 === 1) add(on, "Tea", 40, "food");
+    if (d % 7 === 2) add(on, "Groceries", 640 + ((d * 13) % 5) * 45, "groceries");
+    if (d % 10 === 5) add(on, "Petrol", 500, "transport");
+  }
+  add(addDays(day, -3), "Dinner", 1800, "food", "split", ["Rahul", "Priya"]);
+  add(addDays(day, -8), "Loan", 2500, "other", "lent", ["Amit"]);
+  add(addDays(day, -12), "Movie", 600, "entertainment", "they_paid", ["Sagar"]);
+  add(addDays(lastMonth, 12), "Shirt", 1400, "shopping");
+
+  // Money in hand is set so that ₹3,000 shoes are affordable but miss the goal, on any date.
+  const settings: Settings = { opening: 0, goal: 10_000 };
+  const spare = canBuy(entries, settings, day, 3_000).left / 100 - settings.goal * 0.7;
+  if (spare < 0) settings.opening = Math.ceil(-spare / 100) * 100;
+  else if (spare >= 100) add(addDays(thisMonth, -1), "Phone", Math.floor(spare / 100) * 100, "shopping");
+  entries.sort((a, b) => a.day.localeCompare(b.day));
+  return { entries, settings };
+}
+
+export { pocket };
