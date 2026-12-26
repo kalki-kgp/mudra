@@ -60,3 +60,11 @@ test("a correction leaves everything else as it was", () => {
   assert.deepEqual(corrected(was, nothing), was);
   assert.deepEqual(corrected(was, { ...nothing, title: "Lunch" }), { ...was, title: "Lunch" });
 });
+
+test("another total for a bill whose parts are all known changes them in proportion", () => {
+  const bill = { ...heard({ kind: "split", amount: 2800, people: [{ name: "Rahul", share: 1650 }] }), my_share: 1150 };
+  assert.deepEqual(effect(corrected(bill, { ...nothing, amount: 2700 })).debts, [{ name: "Rahul", paise: 1591_00 }]);
+  assert.deepEqual(effect(corrected(bill, { ...nothing, amount: 5600 })).debts, [{ name: "Rahul", paise: 3300_00 }]);
+  // One part alone stays what it was.
+  assert.deepEqual(effect(corrected({ ...bill, my_share: null }, { ...nothing, amount: 2700 })).debts, [{ name: "Rahul", paise: 1650_00 }]);
+});

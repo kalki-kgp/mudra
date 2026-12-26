@@ -192,15 +192,24 @@ export function corrected(was: Heard, fix: Fix): Heard {
     if (first) people = [first, ...people.filter((p) => !same(p.name, first.name))];
   }
   if (kind === "spent" || kind === "received") people = [];
+  const amount = fix.amount ?? was.amount;
+  let mine = shared && !fix.equally ? fix.my_share ?? was.my_share : null;
+  // When every part is known, another total makes all of them larger or smaller. I take the rupees that are left over.
+  const all = was.people.reduce((sum, p) => sum + toPaise(p.share ?? 0), toPaise(was.my_share ?? 0));
+  if (shared && mine !== null && was.my_share !== null && fix.my_share === null && !fix.people && !fix.heads && amount !== was.amount && was.amount > 0
+    && was.people.every((p) => p.share !== null) && all === toPaise(was.amount)) {
+    people = people.map((p) => ({ ...p, share: Math.floor((p.share! * amount) / was.amount) }));
+    mine = Math.round(amount * 100 - people.reduce((sum, p) => sum + toPaise(p.share!), 0)) / 100;
+  }
   if (!shared) people = people.slice(0, 1).map((p) => ({ ...p, share: null }));
   const left = Math.max(0, was.people.length - people.length);
   return equalParts({
     kind, people,
-    amount: fix.amount ?? was.amount,
+    amount,
     title: fix.title ?? was.title,
     category: fix.category ?? was.category,
     heads: shared ? fix.heads ?? (was.heads === null ? null : was.heads - left) : null,
-    my_share: shared && !fix.equally ? fix.my_share ?? was.my_share : null,
+    my_share: mine,
     days_ago: fix.days_ago ?? was.days_ago,
   });
 }
