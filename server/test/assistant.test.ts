@@ -63,3 +63,17 @@ test("a loan is never listed among the biggest expenses", () => {
   const lines = facts({ looks: [look], buy: null }, book, { opening: 0, goal: 0 }, "2026-12-10");
   assert.match(lines.at(-1)!, /Biggest: Dinner ₹450 on 2026-12-02$/);
 });
+
+test("paying every month is judged against what a usual month keeps", () => {
+  const book = [
+    e("2026-12-01", { title: "Salary", kind: "received", category: "salary", amount: 30000 }),
+    e("2026-12-01", { title: "Rent", category: "rent", amount: 15000 }),
+    e("2026-12-02", { amount: 2000 }),
+  ];
+  // On the 20th that is ₹100 a day, so a usual month keeps ₹12,000.
+  const says = (amount: number, months: number | null) =>
+    facts({ looks: [], buy: null, monthly: { amount, months } }, book, { opening: 0, goal: 5000 }, "2026-12-20").at(-1)!;
+  assert.match(says(3000, 12), /for 12 months, ₹36,000 in all: Yes, ₹9,000 would still be left/);
+  assert.match(says(8000, null), /every month: They can pay it, but ₹4,000 would be left/);
+  assert.match(says(15000, null), /No, they would be short by ₹3,000/);
+});

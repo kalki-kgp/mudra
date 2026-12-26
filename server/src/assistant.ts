@@ -1,4 +1,4 @@
-import { addDays, balances, between, canBuy, isDay, knowsMoney, month, pocket, total, weekday, type Entry, type Settings, type Verdict } from "./ledger.ts";
+import { addDays, balances, between, canBuy, isDay, knowsMoney, month, pocket, total, usualMonth, weekday, type Entry, type Settings, type Verdict } from "./ledger.ts";
 import { CATEGORIES, type Category } from "./money.ts";
 import { chat, type Message } from "./sarvam.ts";
 import { DEFAULT_ENGINE, orBackup, type Engine } from "./understand.ts";
@@ -35,13 +35,15 @@ export interface Plan {
   language: Language;
   looks: Look[];
   buy: number | null;
+  /** Something paid for every month, like an EMI or a subscription. */
+  monthly: { amount: number; months: number | null } | null;
 }
 
 const nullable = (schema: object) => ({ anyOf: [schema, { type: "null" }] });
 const PLAN_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["language", "looks", "buy"],
+  required: ["language", "looks", "buy", "monthly"],
   properties: {
     language: { type: "string", enum: Object.keys(LANGUAGES) },
     looks: {
@@ -60,6 +62,12 @@ const PLAN_SCHEMA = {
       },
     },
     buy: nullable({ type: "number" }),
+    monthly: nullable({
+      type: "object",
+      additionalProperties: false,
+      required: ["amount", "months"],
+      properties: { amount: { type: "number" }, months: nullable({ type: "integer" }) },
+    }),
   },
 };
 
@@ -77,6 +85,7 @@ This month so far, the same days of last month, money in hand and who owes whom 
 - language: the language the question is spoken in, even if written in Latin letters or mixed with English. If every word is English, it is en-IN.
 - looks: extra searches, only if the question needs them: another period, one category, one person or one kind of thing. from and to are YYYY-MM-DD, both included. words is one English title from the list below. Unused filters are null.
 - buy: the price in rupees if they are asking whether or when to buy or afford something, else null.
+- monthly: if they are asking about paying every month, like an EMI, a loan or a subscription: rupees each month and for how many months, null if not said. Then buy is null.
 People: ${people.join(", ") || "none"}
 Titles: ${titles.join(", ") || "none"}`,
       },
@@ -90,6 +99,8 @@ Titles: ${titles.join(", ") || "none"}`,
     looks: (Array.isArray(raw?.looks) ? raw.looks : [])
       .filter((l) => isDay(l?.from) && isDay(l?.to)).slice(0, 4),
     buy: typeof raw?.buy === "number" && raw.buy > 0 ? raw.buy : null,
+    monthly: raw?.monthly && raw.monthly.amount > 0
+      ? { amount: raw.monthly.amount, months: raw.monthly.months && raw.monthly.months > 0 ? raw.monthly.months : null } : null,
   };
 }
 
@@ -101,7 +112,7 @@ function byCategory(categories: Partial<Record<Category, number>>): string {
 }
 
 /** Everything the answer may use, worked out by code. */
-export function facts(p: Pick<Plan, "looks" | "buy">, entries: Entry[], settings: Settings, today: string): string[] {
+export function facts(p: Pick<Plan, "looks" | "buy"> & Partial<Plan>, entries: Entry[], settings: Settings, today: string): string[] {
   const m = month(entries, today);
   const lines = [
     knowsMoney(entries, settings) ? `In hand now: ${rs(pocket(entries, settings))}`
@@ -164,6 +175,18 @@ export function facts(p: Pick<Plan, "looks" | "buy">, entries: Entry[], settings
       lines.push(v.from ? `If they wait: from ${monthName(v.from)} they can buy it and still keep the goal`
         : "If they wait: at this pace waiting doesn't make it fit. They have to spend less or earn more first");
     }
+  }
+  if (p.monthly) {
+    const { amount, months } = p.monthly;
+    const usual = usualMonth(entries, today);
+    const each = amount * 100;
+    const left = usual.keeps - each;
+    const goal = settings.goal * 100;
+    lines.push(`A usual month: earned ${rs(usual.income)}, spent ${rs(usual.spend)}`);
+    lines.push(`Paying ${rs(each)} every month${months ? ` for ${months} months, ${rs(each * months)} in all` : ""}: ${
+      left < 0 ? `No, they would be short by ${rs(left)} every month`
+        : left < goal ? `They can pay it, but ${rs(left)} would be left each month, less than the savings goal`
+        : `Yes, ${rs(left)} would still be left each month`}`);
   }
   return lines;
 }
