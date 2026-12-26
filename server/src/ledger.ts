@@ -105,6 +105,33 @@ export function month(entries: Entry[], today: string): Month {
   };
 }
 
+/** Paise a normal month brings in and takes out, from what the book has seen. */
+export function usualMonth(entries: Entry[], today: string): { income: number; spend: number; keeps: number } {
+  const start = monthStart(today);
+  const last = total(between(entries, monthStart(addDays(start, -1)), addDays(start, -1)));
+  const { now, dailyPace } = month(entries, today);
+  const once = (c: Category) => Math.max(now.categories[c] ?? 0, last.categories[c] ?? 0);
+  const income = Math.max(now.income, last.income);
+  const spend = once("rent") + once("bills") + dailyPace * 30;
+  return { income, spend, keeps: income - spend };
+}
+
+/** Further ahead than this, a guess from two months of spending means nothing. */
+const MONTHS_AHEAD = 24;
+
+/**
+ * The first month in which it can be bought with the goal kept every month until then, as YYYY-MM.
+ * null if it fits now, or not in two years. Only what a month keeps above the goal can go into the price.
+ */
+function fitsFrom(entries: Entry[], today: string, left: number, goal: number): string | null {
+  const spare = usualMonth(entries, today).keeps - goal;
+  if (left >= goal || spare <= 0) return null;
+  const months = Math.ceil((goal - left) / spare);
+  if (months > MONTHS_AHEAD) return null;
+  const [y = 0, m = 0] = today.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1 + months, 1)).toISOString().slice(0, 7);
+}
+
 export interface Verdict {
   verdict: "yes" | "tight" | "no";
   price: number;
@@ -116,6 +143,8 @@ export interface Verdict {
   left: number;
   /** Days of normal spending this costs. null before there is any spending. */
   daysOfSpending: number | null;
+  /** YYYY-MM from which it fits, the goal too. null if it fits now or can't be told. */
+  from: string | null;
 }
 
 /** Can they buy it? "tight" means affordable, but it eats into the month's savings goal. */
@@ -130,5 +159,6 @@ export function canBuy(entries: Entry[], settings: Settings, today: string, rupe
     verdict: left < 0 ? "no" : left < goal ? "tight" : "yes",
     price, inHand, restOfMonth, goal, left,
     daysOfSpending: dailyPace > 0 ? Math.round(price / dailyPace) : null,
+    from: fitsFrom(entries, today, left, goal),
   };
 }

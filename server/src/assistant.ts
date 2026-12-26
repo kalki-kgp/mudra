@@ -76,7 +76,7 @@ export async function plan(key: string, question: string, today: string, entries
 This month so far, the same days of last month, money in hand and who owes whom are always looked up, so leave those out.
 - language: the language the question is spoken in, even if written in Latin letters or mixed with English. If every word is English, it is en-IN.
 - looks: extra searches, only if the question needs them: another period, one category, one person or one kind of thing. from and to are YYYY-MM-DD, both included. words is one English title from the list below. Unused filters are null.
-- buy: the price in rupees if they are asking whether to buy or afford something, else null.
+- buy: the price in rupees if they are asking whether or when to buy or afford something, else null.
 People: ${people.join(", ") || "none"}
 Titles: ${titles.join(", ") || "none"}`,
       },
@@ -153,16 +153,24 @@ export function facts(p: Pick<Plan, "looks" | "buy">, entries: Entry[], settings
   } else if (p.buy) {
     const v = canBuy(entries, settings, today, p.buy);
     const says = {
-      yes: "Yes, they can buy it",
+      yes: "Yes, they can buy it now, today",
       tight: "They can pay for it, but will miss the savings goal",
       no: "No, money would run out before the month ends",
     }[v.verdict];
     lines.push(`Buying at ${rs(v.price)}: ${says}. Rest of the month needs ${rs(v.restOfMonth)}. ` +
       `Left at month end if bought: ${v.left < 0 ? "short by " : ""}${rs(v.left)}` +
       (v.daysOfSpending ? `. The price equals ${v.daysOfSpending} days of everyday spending` : ""));
+    if (v.verdict !== "yes") {
+      lines.push(v.from ? `If they wait: from ${monthName(v.from)} they can buy it and still keep the goal`
+        : "If they wait: at this pace waiting doesn't make it fit. They have to spend less or earn more first");
+    }
   }
   return lines;
 }
+
+const longDay = (day: string) =>
+  new Date(`${day}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+const monthName = (yearMonth: string) => longDay(`${yearMonth}-01`).replace(/^\d+ /, "");
 
 /** The digits of Devanagari, Bengali, Gurmukhi, Gujarati, Odia, Tamil, Telugu, Kannada and Malayalam. */
 const INDIAN_DIGITS = /[०-९০-৯੦-੯૦-૯୦-୯௦-௯౦-౯೦-೯൦-൯]/g;

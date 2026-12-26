@@ -32,7 +32,7 @@ test("a search only counts what matches", () => {
 test("buying advice comes from the sums", () => {
   const book = [e("2026-12-01", { kind: "received", amount: 1000 })];
   const lines = facts({ looks: [], buy: 3000 }, book, { opening: 0, goal: 0 }, "2026-12-10");
-  assert.match(lines.at(-1)!, /No, money would run out.*short by ₹2,000/);
+  assert.match(lines.find((l) => l.startsWith("Buying"))!, /No, money would run out.*short by ₹2,000/);
 });
 
 test("no buying advice when the book doesn't know the money in hand", () => {
@@ -43,7 +43,7 @@ test("no buying advice when the book doesn't know the money in hand", () => {
 
 test("a new book that was never told the money in hand gives no advice, but ₹0 is an answer", () => {
   assert.match(facts({ looks: [], buy: 1500 }, [], { opening: null, goal: 0 }, "2026-12-10").at(-1)!, /can't be judged yet/);
-  assert.match(facts({ looks: [], buy: 1500 }, [], { opening: 0, goal: 0 }, "2026-12-10").at(-1)!, /No, money would run out/);
+  assert.match(facts({ looks: [], buy: 1500 }, [], { opening: 0, goal: 0 }, "2026-12-10").join("\n"), /No, money would run out/);
 });
 
 test("an answer is in the script of its language", () => {

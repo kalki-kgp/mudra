@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { balances, canBuy, month, pocket, weekday, type Entry } from "../src/ledger.ts";
+import { balances, canBuy, month, pocket, usualMonth, weekday, type Entry } from "../src/ledger.ts";
 
 const e = (day: string, over: Partial<Entry>): Entry => ({
   day, kind: "spent", amount: 100, title: "x", category: "food",
@@ -67,6 +67,28 @@ test("a book begun today doesn't spread its first day over the whole month", () 
 test("an old debt doesn't make a new book look old", () => {
   const list = [e("2026-11-02", { kind: "owes_me", people: amit }), e("2026-12-26", { amount: 700 })];
   assert.equal(month(list, "2026-12-26").dailyPace, 10000);
+});
+
+const twoMonths = ["2026-11", "2026-12"].flatMap((m) => [
+  e(`${m}-01`, { kind: "received", amount: 30000, category: "salary" }),
+  e(`${m}-02`, { amount: 12000, category: "rent" }),
+  e(`${m}-05`, { amount: 2000 }),
+]);
+
+test("waiting until a month in which it fits, the goal too", () => {
+  // On the 20th: ₹100 a day, so ₹1,100 more this month. A usual month keeps 30,000 - 12,000 - 3,000.
+  assert.equal(usualMonth(twoMonths, "2026-12-20").keeps, 15_000_00);
+  const buy = (price: number, goal: number) => canBuy(twoMonths, { opening: 0, goal }, "2026-12-20", price).from;
+  assert.equal(buy(1000, 10000), null, "fits now");
+  assert.equal(buy(25000, 10000), "2027-01");
+  // 32,000 in hand less 1,100 and 60,000 is 29,100 short, and 39,100 with the goal.
+  // The goal has to be kept in every month of waiting too, so only 5,000 a month can go to the price.
+  assert.equal(buy(60000, 10000), "2027-08");
+  assert.equal(buy(60000, 0), "2027-02");
+  assert.equal(buy(60000, 15000), null, "the goal takes all there is");
+  assert.equal(buy(10_00_000, 0), null, "too far off to promise");
+  const poor = twoMonths.map((x) => (x.kind === "received" ? { ...x, amount: 14000 } : x));
+  assert.equal(canBuy(poor, { opening: 0, goal: 0 }, "2026-12-20", 50000).from, null, "waiting doesn't help when nothing is kept");
 });
 
 test("weekday", () => assert.equal(weekday("2026-12-22"), "Tuesday"));
