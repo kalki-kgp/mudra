@@ -29,3 +29,16 @@ test("money in hand can be zero, below zero or not told", async () => {
   assert.equal(await opening({ opening: null }), null);
   assert.equal(await opening({}), null);
 });
+
+test("ids come along, so a reply can point at an entry", async () => {
+  const r = await readRequest(form({ today: "2026-12-26", entries: [{ ...tea, day: "2026-12-25", id: "a1" }, { ...tea, day: "2026-12-25", id: 7 }] }));
+  assert.deepEqual(r.entries.map((e) => e.id), ["a1", undefined]);
+});
+
+test("a savings aim is kept only when it is whole", async () => {
+  const aim = async (raw: unknown) => (await readRequest(form({ today: "2026-12-26", settings: { aim: raw } }))).settings.aim;
+  assert.deepEqual(await aim({ title: "Trip", amount: 50000, by: "2027-06-30" }), { title: "Trip", amount: 50000, by: "2027-06-30" });
+  for (const raw of [null, {}, { title: "Trip", amount: 0, by: "2027-06-30" }, { title: "Trip", amount: 5, by: "June" }, { amount: 5, by: "2027-06-30" }]) {
+    assert.equal(await aim(raw), null, JSON.stringify(raw));
+  }
+});

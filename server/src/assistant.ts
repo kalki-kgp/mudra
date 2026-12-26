@@ -138,6 +138,7 @@ export function facts(p: Pick<Plan, "looks" | "buy"> & Partial<Plan>, entries: E
     .sort((a, b) => b.more - a.more)[0];
   if (grew) lines.push(`Best place to save: ${grew.name}. Going back to last month's level saves ${rs(grew.more)}`);
   if (settings.goal > 0) lines.push(`Savings goal: ${rs(settings.goal * 100)} a month${m.now.income ? (saving >= settings.goal * 100 ? ", on track" : `, behind by ${rs(settings.goal * 100 - saving)}`) : ""}`);
+  if (settings.aim) lines.push(`The goal is for: ${settings.aim.title}, ${rs(settings.aim.amount * 100)} by ${longDay(settings.aim.by)}`);
   const owed = [...balances(entries)];
   lines.push(owed.length
     ? `Balances: ${owed.map(([n, v]) => (v > 0 ? `${n} owes the user ${rs(v)}` : `the user owes ${n} ${rs(v)}`)).join("; ")}`

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { balances, canBuy, month, pocket, usualMonth, weekday, type Entry } from "../src/ledger.ts";
+import { balances, canBuy, month, monthlyFor, pocket, usualMonth, weekday, type Entry } from "../src/ledger.ts";
 
 const e = (day: string, over: Partial<Entry>): Entry => ({
   day, kind: "spent", amount: 100, title: "x", category: "food",
@@ -89,6 +89,13 @@ test("waiting until a month in which it fits, the goal too", () => {
   assert.equal(buy(10_00_000, 0), null, "too far off to promise");
   const poor = twoMonths.map((x) => (x.kind === "received" ? { ...x, amount: 14000 } : x));
   assert.equal(canBuy(poor, { opening: 0, goal: 0 }, "2026-12-20", 50000).from, null, "waiting doesn't help when nothing is kept");
+});
+
+test("a sum for a later day becomes an amount for each month", () => {
+  const aim = (amount: number, by: string) => monthlyFor({ title: "Trip", amount, by }, "2026-12-26") / 100;
+  assert.equal(aim(50000, "2027-06-30"), 8334);
+  assert.equal(aim(60000, "2027-12-31"), 5000);
+  assert.equal(aim(3000, "2026-12-31"), 3000);
 });
 
 test("weekday", () => assert.equal(weekday("2026-12-22"), "Tuesday"));

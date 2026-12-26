@@ -1,5 +1,5 @@
 import { answer, isLanguage, type Answer, type Language } from "./assistant.ts";
-import { addDays, isDay, type Entry, type Settings } from "./ledger.ts";
+import { addDays, isDay, type Aim, type Entry, type Settings } from "./ledger.ts";
 import { effect, type Effect } from "./money.ts";
 import { speak, transcribe } from "./sarvam.ts";
 import { clean, orBackup, understand } from "./understand.ts";
@@ -47,7 +47,8 @@ export async function readRequest(form: FormData): Promise<Request> {
     const [entry] = clean({ entries: [raw] }).entries;
     if (!entry || !isDay(day)) continue;
     const { days_ago: _, ...rest } = entry;
-    entries.push({ ...rest, day });
+    const { id } = raw as { id?: unknown };
+    entries.push({ ...rest, day, ...(typeof id === "string" && id && { id: id.slice(0, 80) }) });
   }
   const settings = (meta.settings ?? {}) as Record<string, unknown>;
   return {
@@ -55,8 +56,15 @@ export async function readRequest(form: FormData): Promise<Request> {
     settings: {
       opening: typeof settings.opening === "number" && Number.isFinite(settings.opening) ? settings.opening : null,
       goal: number(settings.goal),
+      aim: readAim(settings.aim),
     },
   };
+}
+
+function readAim(raw: unknown): Aim | null {
+  const { title, amount, by } = (raw ?? {}) as Record<string, unknown>;
+  return typeof title === "string" && title.trim() && number(amount) && isDay(by)
+    ? { title: title.trim().slice(0, 60), amount: number(amount), by } : null;
 }
 
 export async function listen(key: string, r: Request): Promise<Reply> {

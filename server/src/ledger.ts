@@ -2,6 +2,8 @@ import { effect, toPaise, type Category, type Heard } from "./money.ts";
 
 /** A saved entry. The day is fixed when it is logged. */
 export interface Entry extends Omit<Heard, "days_ago"> {
+  /** Given by the app that keeps the book, so a reply can say which entry it means. */
+  id?: string;
   /** YYYY-MM-DD in the speaker's own time zone. */
   day: string;
 }
@@ -11,6 +13,15 @@ export interface Settings {
   opening: number | null;
   /** Rupees they want to keep each month. 0 when not set. */
   goal: number;
+  /** What the monthly goal is for, when they said so. */
+  aim?: Aim | null;
+}
+
+export interface Aim {
+  title: string;
+  /** Rupees. */
+  amount: number;
+  by: string;
 }
 
 const DAY = 86_400_000;
@@ -72,6 +83,10 @@ export function pocket(entries: Entry[], settings: Settings): number {
   }, toPaise(settings.opening ?? 0));
 }
 
+/** The rupees before the first entry that make today's money in hand right. Entries keep counting from there. */
+export const openingFor = (hand: number, entries: Entry[]): number =>
+  (toPaise(hand) - pocket(entries, { opening: 0, goal: 0 })) / 100;
+
 /** False for a new book, and below zero: nobody has less than nothing, so the book is missing some money. */
 export const knowsMoney = (entries: Entry[], settings: Settings) =>
   pocket(entries, settings) >= 0 && (settings.opening !== null || entries.length > 0);
@@ -103,6 +118,12 @@ export function month(entries: Entry[], today: string): Month {
     daysLeft: daysInMonth(today) - dayOfMonth,
     dailyPace: Math.round((now.spend - fixed) / days),
   };
+}
+
+/** Paise to keep each month to reach an aim in time, rounded up to a whole rupee. */
+export function monthlyFor(aim: Aim, today: string): number {
+  const months = Math.max(1, Math.round((utc(aim.by) - utc(today)) / DAY / 30.44));
+  return Math.ceil(aim.amount / months) * 100;
 }
 
 /** Paise a normal month brings in and takes out, from what the book has seen. */
