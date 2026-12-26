@@ -25,7 +25,7 @@ export default {
     try {
       if (pathname === "/api/listen") {
         const said = await readRequest(await request.formData());
-        const no = await charge(env, ip, price.words + (said.audio ? price.speech(said.audio.size) : 0));
+        const no = await charge(env, ip, price.words + (said.paper || said.entries.some((e) => e.paper) ? price.bills : 0) + (said.audio ? price.speech(said.audio.size) : 0));
         return no ? fail(429, no) : Response.json(await listen(env.SARVAM_API_KEY, said));
       }
       if (pathname === "/api/bill") {

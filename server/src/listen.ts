@@ -2,9 +2,13 @@ import { answer, isLanguage, type Answer, type Language } from "./assistant.ts";
 import { findChanges } from "./correct.ts";
 import { addDays, balances, isDay, monthlyFor, type Aim, type Entry, type Settings } from "./ledger.ts";
 import { corrected, effect, type Effect, type Fix, type Heard } from "./money.ts";
-import { speak, transcribe } from "./sarvam.ts";
+import { cleanBill } from "./bill.ts";
+import { oneWay, speak, transcribe } from "./sarvam.ts";
+import { readSplit, whoHad, type Read } from "./share.ts";
+import { sort, type Known } from "./sort.ts";
+import { entryFor, follow, stillOpen, type Bill, type Paper, type Split } from "./split.ts";
 import { TAKEN_BACK, type Turn } from "./talk.ts";
-import { bare, cleanEntry, orBackup, understand, type Again } from "./understand.ts";
+import { bare, cleanEntry, orBackup, understand, type Again, type Understood } from "./understand.ts";
 
 export interface Request {
   audio: File | null;
@@ -15,6 +19,8 @@ export interface Request {
   settings: Settings;
   /** The last few turns, oldest first. */
   talk: Turn[];
+  /** The bill on their screen, and its entry once it is in the book. */
+  paper?: Known | null;
 }
 
 type Written = Entry & { effect: Effect };
@@ -33,7 +39,21 @@ export interface Done {
   /** What Mudra still has to know, when the rest was clear. */
   question: string | null;
 }
-export type Reply = { type: "nothing"; heard: string } | Done | ({ type: "answer"; heard: string } & Answer);
+/** What they said about a bill. done has the bill once nothing is open, and whatever else they said in the same sentence. */
+export interface Shared {
+  type: "bill";
+  heard: string;
+  /** The entry of the bill they mean, when it is in the book. */
+  id: string | null;
+  /** The bill as it is now, because they can correct it too. */
+  bill: Bill;
+  split: Split;
+  question: string | null;
+  done: Done | null;
+  /** An answer or a question about the other things they said. */
+  also: string | null;
+}
+export type Reply = { type: "nothing"; heard: string } | Done | Shared | ({ type: "answer"; heard: string } & Answer);
 
 export class BadRequest extends Error {}
 
@@ -43,6 +63,8 @@ const MAX_AUDIO = 6_000_000;
 const MAX_TURNS = 4;
 /** Entries that come along with every sentence. A correction looks through the whole book. */
 const RECENT = 20;
+/** Bills that a sentence can still be about, newest first. */
+const MOST_BILLS = 10;
 
 const number = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
 
@@ -67,21 +89,34 @@ export async function readRequest(form: FormData): Promise<Request> {
     const entry = cleanEntry(raw);
     if (!entry?.amount || !isDay(day)) continue;
     const { days_ago: _, ...rest } = entry;
-    const { id } = raw as { id?: unknown };
-    entries.push({ ...rest, day, ...(typeof id === "string" && id && { id: id.slice(0, 80) }) });
+    const { id, paper } = raw as { id?: unknown; paper?: unknown };
+    const kept = readPaper(paper, meta.today);
+    entries.push({ ...rest, day, ...(typeof id === "string" && id && { id: id.slice(0, 80), ...(kept && { paper: kept }) }) });
   }
   const settings = (meta.settings ?? {}) as Record<string, unknown>;
   const talk = (Array.isArray(meta.talk) ? (meta.talk as Record<string, unknown>[]) : []).slice(-MAX_TURNS)
     .map((t) => ({ said: String(t?.said ?? "").slice(0, 300), reply: String(t?.reply ?? "").slice(0, 400) }))
     .filter((t) => t.said && t.reply);
+  const shown = (meta.bill ?? null) as { bill?: Record<string, unknown>; split?: unknown; id?: unknown } | null;
+  const open = readPaper(shown, meta.today);
   return {
     audio: file, text, today: meta.today, entries, talk,
+    paper: open && {
+      ...open,
+      id: typeof shown!.id === "string" && entries.some((e) => e.id === shown!.id) ? shown!.id : null,
+    },
     settings: {
       opening: typeof settings.opening === "number" && Number.isFinite(settings.opening) ? settings.opening : null,
       goal: number(settings.goal),
       aim: readAim(settings.aim),
     },
   };
+}
+
+function readPaper(raw: unknown, today: string): Paper | null {
+  const { bill: was, split, edited } = (raw ?? {}) as { bill?: Record<string, unknown>; split?: unknown; edited?: unknown };
+  const bill = was ? cleanBill({ ...was, date: was.day }, today) : null;
+  return bill && { bill, split: readSplit(split, bill), ...(edited === true && { edited }) };
 }
 
 function readAim(raw: unknown): Aim | null {
@@ -109,14 +144,25 @@ export function paidInFull(e: Heard, entries: Entry[]): Heard | null {
   return { ...e, amount: Math.min(parts.at(-1) ?? Infinity, paise * sign) / 100 };
 }
 
-const write = ({ days_ago, ...e }: Heard, today: string): Written => ({
+const written = ({ days_ago, ...e }: Heard, today: string): Written => ({
   ...e, day: addDays(today, -days_ago), effect: effect({ ...e, days_ago }),
 });
 
 /** The entry after its correction, or null when that changes nothing. */
-function rewrite({ id, day, ...was }: Entry, fix: Fix, today: string): Written | null {
-  const next = write(corrected({ ...was, days_ago: 0 }, fix), today);
-  const now = { ...next, id, day: fix.days_ago === null ? day : next.day };
+export function rewrite(entry: Entry, fix: Fix, today: string): Written | null {
+  const { id, day, paper, ...was } = entry;
+  const next = written(corrected({ ...was, days_ago: 0 }, fix), today);
+  const now: Written = { ...next, id, day: fix.days_ago === null ? day : next.day };
+  if (paper) {
+    now.paper = follow(paper, now);
+    // Another total and nothing about the parts: the bill works them out again, to the paisa.
+    const parts = fix.kind || fix.payer || fix.people || fix.equally || fix.heads !== null || fix.my_share !== null;
+    const again = now.paper.edited && !paper.edited && !parts ? entryFor(now.paper.bill, now.paper.split) : null;
+    if (again) {
+      const { kind, amount, people, heads, my_share } = again;
+      Object.assign(now, { kind, amount, people, heads, my_share, effect: effect({ ...again, days_ago: 0 }), paper: { bill: now.paper.bill, split: now.paper.split } });
+    }
+  }
   const plain = ({ kind, amount, title, category, people, heads, my_share, day: on }: Entry) =>
     JSON.stringify([kind, amount, title, category, people, heads, my_share, on]);
   return plain(now) === plain({ ...was, day }) ? null : now;
@@ -142,24 +188,124 @@ const SITUATION = {
   talk: "There is nothing here to write down. Answer like a friend. If Mudra can't do it, say what they can do instead.",
 };
 
+const NOTHING_MINE = "Then none of it was your money, so it isn't in the book.";
+const BY_HAND = "You changed the parts of this bill by hand. Press the entry in the list to change them again.";
+const NOTHING_NEW = "That changes nothing on this bill. If something is wrong, say it in other words.";
+
+const nothing = (heard: string): Done => ({ type: "done", heard, added: [], changed: [], removed: [], hand: null, goal: null, question: null });
+
+/** Puts the bill in the book as soon as everything on it belongs to someone. */
+export function sharing(heard: string, was: Known, { bill, split, ask, paid }: Read): Shared {
+  const { id } = was;
+  const shown = { type: "bill", heard, id, bill, split, done: null, also: null } as const;
+  const question = stillOpen(bill, split);
+  // An entry stays as it is until the answer, and so does what they see of it.
+  if (ask) return { ...shown, ...(id && { bill: was.bill, split: was.split }), question: ask };
+  const same = JSON.stringify([bill, split]) === JSON.stringify([was.bill, was.split]);
+  if (question) return { ...shown, question: same && !paid ? `I didn't get that. ${question}` : question };
+  if (same && id) return { ...shown, question: NOTHING_NEW };
+  const done = nothing(heard);
+  const entry = entryFor(bill, split);
+  if (entry) {
+    const written = { ...entry, paper: { bill, split }, effect: effect({ ...entry, days_ago: 0 }) };
+    if (id) done.changed.push({ ...written, id });
+    else done.added.push(written);
+  } else if (id) done.removed.push(id);
+  return { ...shown, question: entry ? null : NOTHING_MINE, done: entry || id ? done : null };
+}
+
+/** "Auto 80, and the biryani was Amit's": what was said about the bill, together with everything else the sentence did. */
+export function together(shared: Shared, more: Reply): Shared {
+  if (more.type === "nothing") return shared;
+  const say = (...all: (string | null)[]) => all.filter((t) => t !== null).join(" ") || null;
+  if (more.type === "answer") return { ...shared, also: say(shared.also, more.text) };
+  const [a, b] = [shared.done ?? nothing(shared.heard), more.type === "bill" ? more.done : more];
+  const ask = more.type === "bill" ? say(more.question && `${more.bill.shop}: ${more.question}`, more.also) : more.question;
+  return {
+    ...shared, also: say(shared.also, ask),
+    done: !b ? shared.done : {
+      ...a, added: [...a.added, ...b.added], changed: [...a.changed, ...b.changed], removed: [...a.removed, ...b.removed],
+      hand: b.hand ?? a.hand, goal: b.goal ?? a.goal,
+    },
+  };
+}
+
+/** The book after what was said about a bill, for the rest of the sentence. */
+function since(r: Request, { done, id, bill, split }: Shared): Request {
+  if (!done) return r;
+  const now = new Map(done.changed.map((e) => [e.id, e]));
+  const entries = [...r.entries.filter((e) => !e.id || !done.removed.includes(e.id)).map((e) => now.get(e.id) ?? e), ...done.added];
+  return { ...r, entries, paper: r.paper && r.paper.id === id ? { bill, split, id } : r.paper };
+}
+
+/** Everybody in the book, so a name is spelled the way it was before. */
+const everybody = (entries: Entry[]) => [...new Set(entries.flatMap((e) => e.people.map((p) => p.name)))].slice(-100);
+
 export async function listen(key: string, r: Request): Promise<Reply> {
   const heard = r.audio ? (await transcribe(key, r.audio, r.audio.name || "audio.m4a")).text : r.text;
   if (!heard) return { type: "nothing", heard: "" };
+  return reply(key, r, oneWay(heard));
+}
+
+/** The bill on the screen, and then the last ones in the book. */
+function known({ entries, paper }: Request): Known[] {
+  const kept = entries.flatMap((e): Known[] => (e.paper && e.id && e.id !== paper?.id ? [{ ...e.paper, id: e.id }] : [])).slice(-MOST_BILLS).reverse();
+  return [...(paper ? [paper] : []), ...kept];
+}
+
+async function reply(key: string, r: Request, heard: string): Promise<Reply> {
   const { entries, today, talk } = r;
+  const bills = known(r);
+  if (!bills.length) return write(key, r, heard);
+  const share = (was: Known, words: string) => whoHad(key, words, was.bill, was.split, everybody(entries), today, talk, heard);
+  // The likely answer is already on its way while the sentence is sorted, so nobody waits for both.
+  const guess = r.paper ? share(r.paper, heard) : null;
+  const plain = r.paper ? undefined : hear(key, r, heard, talk);
+  for (const early of [guess, plain]) early?.catch(() => {});
+  const about = await orBackup((engine) => sort(key, heard, bills, !!r.paper, entries, today, talk, engine));
+  // "Auto 80, and the biryani was Amit's": both at the same time, too.
+  const other = about.others && about.bills.length && !about.after ? write(key, r, about.others) : null;
+  // The one on the screen is the one they see afterwards.
+  about.bills.sort((a, b) => Number(b.bill === r.paper) - Number(a.bill === r.paper));
+  const reads = about.bills.map(({ bill, words }) => (guess && bill === r.paper && words === heard ? guess : share(bill, words)));
+  for (const early of [other, ...reads]) early?.catch(() => {});
+  let shared: Shared | null = null;
+  const rest: string[] = [];
+  for (const [i, { bill, words }] of about.bills.entries()) {
+    const read = await reads[i];
+    if (!read) { rest.push(words); continue; }
+    // Parts that were changed by hand stay. Another name or total is a change like in any other entry.
+    const byHand = bill.edited && { ...read, ask: BY_HAND };
+    if (byHand && JSON.stringify(read.split) === JSON.stringify(bill.split)) { rest.push(words); continue; }
+    const one = sharing(heard, bill, byHand || read);
+    shared = shared ? together(shared, one) : one;
+  }
+  if (!shared) return write(key, r, heard, plain);
+  if (!rest.length && other) return together(shared, await other);
+  if (about.others) rest.push(about.others);
+  return rest.length ? together(shared, await write(key, since(r, shared), rest.join(", "))) : shared;
+}
+
+/** What a sentence says, with the book in view. */
+function hear(key: string, { entries, today }: Request, said: string, before: Turn[]): Promise<Understood> {
   const recent = entries.slice(-RECENT).reverse();
-  const people = [...new Set(entries.flatMap((e) => e.people.map((p) => p.name)))].slice(-100);
-  const debts = balances(entries);
   const older = [...new Set(entries.slice(0, -RECENT).map((e) => e.title))].slice(-60);
-  const hear = (said: string, before: Turn[]) =>
-    orBackup((engine) => understand(key, said, { today, people, debts, recent, older, talk: before }, engine));
-  const got = await hear(heard, talk);
+  return orBackup((engine) => understand(key, said, { today, people: everybody(entries), debts: balances(entries), recent, older, talk: before }, engine));
+}
+
+/** A sentence that isn't about a bill: payments, corrections, goals and questions. */
+async function write(key: string, r: Request, heard: string, understanding = hear(key, r, heard, r.talk)): Promise<Reply> {
+  const { entries, today, talk } = r;
+  const people = everybody(entries);
+  const debts = balances(entries);
+  const got = await understanding;
   const tell = async (situation?: string): Promise<Reply> =>
     ({ type: "answer", heard, ...(await answer(key, heard, r, situation)) });
   if (got.intent === "ask") return tell();
   if (got.intent === "talk") return tell(SITUATION[got.because ?? "talk"]);
 
   const doubts: Doubt[] = [];
-  const done: Done = { type: "done", heard, added: [], changed: [], removed: [], hand: got.hand, goal: null, question: null };
+  const done: Done = { ...nothing(heard), hand: got.hand };
 
   if (got.corrects) {
     const isNew = [...got.entries, ...got.missing].map((e) => [e.title, ...e.people.map((p) => p.name)].join(" "));
@@ -168,6 +314,13 @@ export async function listen(key: string, r: Request): Promise<Reply> {
     const last = talk.at(-1);
     const gone = book.named === null && last?.reply.startsWith(TAKEN_BACK);
     const { month, changes: found, remove } = gone ? { month: null, changes: [], remove: [] } : book;
+    // "The biryani was Amit's", a day later. The entry knows its bill, so the parts are worked out from that.
+    const [first] = found;
+    if (first?.entry.paper && !first.entry.paper.edited && found.length === 1 && !remove.length) {
+      const was: Known = { ...first.entry.paper, id: first.entry.id! };
+      const read = await whoHad(key, heard, was.bill, was.split, people, today, talk);
+      if (read) return sharing(heard, was, read);
+    }
     const others = new Set<Again>();
     const changes = found.filter(({ entry, fix }) => {
       const another = book.named !== null && got.again.find((e) => e.amount === fix?.amount && isAnother(e, entry, today));
@@ -186,7 +339,7 @@ export async function listen(key: string, r: Request): Promise<Reply> {
     }
     if (gone && got.intent === "fix") {
       // "Movie 400", undone, and then "no, it was 500": the movie is written down after all, with the right amount.
-      const first = (await hear(last!.said, talk.slice(0, -1))).entries.map((e) => write(e, today));
+      const first = (await hear(key, r, last!.said, talk.slice(0, -1))).entries.map((e) => written(e, today));
       const right = await orBackup((engine) => findChanges(key, heard, today, first, [], [], engine));
       for (const { entry, fix } of right.changes) if (fix) done.added.push(rewrite(entry, fix, today) ?? { ...entry, effect: effect({ ...entry, days_ago: 0 }) });
     }
@@ -222,7 +375,7 @@ export async function listen(key: string, r: Request): Promise<Reply> {
     if (full) got.entries.push(full);
     else unsaid.push(e.title);
   }
-  done.added.push(...got.entries.map((e) => write(e, today)));
+  done.added.push(...got.entries.map((e) => written(e, today)));
   if (unsaid.length) {
     doubts.push({
       ask: `How much was the ${unsaid.join(" and the ").toLowerCase()}?`,

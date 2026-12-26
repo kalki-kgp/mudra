@@ -230,6 +230,7 @@ const CASES: { say: string; talk?: Turn[]; book?: Entry[]; want: Check }[] = [
 function show(r: Reply): string {
   if (r.type === "nothing") return "nothing";
   if (r.type === "answer") return r.text;
+  if (r.type === "bill") return `bill: ${r.question}`;
   const names = (all: Entry[]) => all.map((x) => `${x.title} ${x.kind} ${x.amount} ${x.people.map((p) => `${p.name} ${p.share ?? ""}`)}`).join("; ");
   return JSON.stringify({ added: names(r.added), changed: names(r.changed), removed: r.removed.join(), hand: r.hand, goal: r.goal, question: r.question });
 }

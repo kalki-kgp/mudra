@@ -1,6 +1,7 @@
 import type { Entry } from "./ledger.ts";
 import { CATEGORIES, KINDS, type Fix } from "./money.ts";
 import { chat } from "./sarvam.ts";
+import { dishes } from "./split.ts";
 import type { Turn } from "./talk.ts";
 import {
   asCategory, asHeads, asKind, asName, asNumber, asPeople, asText, before, dated, DAY, daysAgo, DEFAULT_ENGINE, FIELDS,
@@ -55,7 +56,7 @@ export function numbered(entries: Entry[]): { shown: Entry[]; lines: string } {
   let lines = "";
   for (const e of [...entries].reverse()) {
     const people = e.people.map((p) => (p.share === null ? p.name : `${p.name} ${p.share}`)).join(", ");
-    const line = `#${shown.length + 1} | ${dated(e.day)} ${e.day.slice(0, 4)} | ${e.title} | ${e.amount} | ${e.kind}${people && ` | ${people}`}\n`;
+    const line = `#${shown.length + 1} | ${dated(e.day)} ${e.day.slice(0, 4)} | ${e.title}${dishes(e)} | ${e.amount} | ${e.kind}${people && ` | ${people}`}\n`;
     if (lines.length + line.length > MOST_LETTERS) break;
     lines += line;
     shown.push(e);
@@ -70,7 +71,7 @@ month: 1 to 12 if they say in which month the wrong entry is, like "the November
 remove: the numbers of the entries that have to go. [] if none.
 changes: one for each entry that stays and has to change. "The bus was 30 and the lunch was 150" are two. ${added.length ? `Leave out what this sentence says about ${added.join(" and ")}: that is a new payment and already written down. It changes nothing older.` : "Leave out any new payment in the same sentence."}
 
-To find the number of an entry in the book below: it must fit everything they say about it, the thing (in any language, "भाडं" and "किराया" are Rent), the person, the amount, the day or the month. When several entries fit one thing they name, take the first of those, unless they say "all": then every one that fits. "the last one" is #1 and "the last two" are #1 and #2. "that", or a correction that names nothing, means what Mudra wrote just before this, and if there is nothing before this, #1. If nothing in the book fits what they name, leave both lists empty. Never take another entry instead.
+To find the number of an entry in the book below: it must fit everything they say about it, the thing (in any language, "भाडं" and "किराया" are Rent), the person, the amount, the day or the month. When several entries fit one thing they name, take the first of those, unless they say "all": then every one that fits. A thing in brackets after an entry was on that bill, so it names that entry too. "the last one" is #1 and "the last two" are #1 and #2. "that", or a correction that names nothing, means what Mudra wrote just before this, and if there is nothing before this, #1. If nothing in the book fits what they name, leave both lists empty. Never take another entry instead.
 
 Fields of a change. Everything is null except what they correct. If they only say that it is wrong ("the auto wasn't 80"), everything is null.
 - people: only if someone was there too, wasn't there, or has another part. Then everyone it was with, those from before too, without me. ${NAMES} share only if they say it now, else null.

@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { numbered } from "../src/correct.ts";
 import { type Entry } from "../src/ledger.ts";
-import { BadRequest, isAnother, paidInFull, readPhoto, readRequest } from "../src/listen.ts";
+import { BadRequest, isAnother, paidInFull, readPhoto, readRequest, sharing } from "../src/listen.ts";
 import { type Heard } from "../src/money.ts";
+import { allMine, nobody, type Bill, type Split } from "../src/split.ts";
 
 const form = (meta: object) => {
   const f = new FormData();
@@ -59,6 +61,51 @@ test("another person or another day makes it another payment", () => {
     isAnother({ ...entry, amount: 900, days_ago: on ?? 0, on, people: names.map((name) => ({ name, share: null })) }, entry, "2026-12-26");
   assert.deepEqual([said(null), said(1), said(null, "rahul"), said(null, "Rahul", "Neha")], [false, false, false, false]);
   assert.deepEqual([said(0), said(null, "Neha"), said(1, "Neha")], [true, true, true]);
+});
+
+const now = (split: Split) => ({ bill: lunch, split });
+const lunch: Bill = { shop: "Cafe", category: "food", day: "2026-12-25", total: 210, charges: 10, lines: [{ name: "Tea", count: 2, amount: 40 }, { name: "Toast", count: 1, amount: 160 }] };
+
+test("the bill on the screen comes along, and is checked like any input", async () => {
+  const paper = async (bill: unknown) => (await readRequest(form({ today: "2026-12-26", entries: [{ ...tea, day: "2026-12-25", id: "a1" }], bill }))).paper;
+  const split = { who: [[{ name: "me", pieces: 1 }, { name: "Rahul", pieces: 1 }], []], payer: null, fixed: [] };
+  assert.deepEqual(await paper({ bill: lunch, split, id: "a1" }), { bill: lunch, split, id: "a1" });
+  assert.equal((await paper({ bill: lunch, split, id: "gone" }))?.id, null, "its entry was deleted");
+  assert.deepEqual((await paper({ bill: lunch }))?.split, nobody(lunch));
+  for (const bad of [undefined, null, 5, "x", {}, { bill: {} }, { bill: { total: -5 } }]) assert.equal(await paper(bad), null);
+});
+
+test("a sentence that changes nothing on the bill says so", () => {
+  const settled = sharing("the total is wrong", { bill: lunch, split: allMine(lunch), id: "b1" }, now(allMine(lunch)));
+  assert.deepEqual([settled.done, settled.question], [null, "That changes nothing on this bill. If something is wrong, say it in other words."]);
+  const two = sharing("Rahul paid 1000", { bill: lunch, split: allMine(lunch), id: "b1" }, { ...now(allMine(lunch)), ask: "Who paid?" });
+  assert.deepEqual([two.done, two.question, two.id], [null, "Who paid?", "b1"]);
+  const me = sharing("I did", { bill: lunch, split: nobody(lunch), id: null }, { ...now(nobody(lunch)), paid: true });
+  assert.doesNotMatch(me.question!, /didn't get/);
+  assert.equal(sharing("hmm", { bill: lunch, split: nobody(lunch), id: null }, now(nobody(lunch))).question, "I didn't get that. Who had what?");
+});
+
+test("a bill goes in the book once, and changes there after that", () => {
+  const open = sharing("the tea was mine", { bill: lunch, split: nobody(lunch), id: null }, now({ ...nobody(lunch), who: [[{ name: "me", pieces: null }], []] }));
+  assert.deepEqual([open.done, open.question], [null, "Who had Toast?"]);
+  const first = sharing("all mine", { bill: lunch, split: nobody(lunch), id: null }, now(allMine(lunch)));
+  assert.equal(first.done?.added[0]?.amount, 210);
+  const both = { ...nobody(lunch), who: lunch.lines.map(() => [{ name: "me", pieces: null }, { name: "Rahul", pieces: null }]) };
+  const again = sharing("no, half is Rahul's", { bill: lunch, split: allMine(lunch), id: "b1" }, now(both));
+  assert.deepEqual([again.done?.added.length, again.done?.changed[0]?.id, again.done?.changed[0]?.effect.debts], [0, "b1", [{ name: "Rahul", paise: 10500 }]]);
+  const theirs = { ...both, who: lunch.lines.map(() => [{ name: "Rahul", pieces: null }]), payer: "Rahul" };
+  assert.deepEqual(sharing("it was all Rahul's and Rahul paid", { bill: lunch, split: both, id: "b1" }, now(theirs)).done?.removed, ["b1"]);
+  assert.equal(sharing("it was all Rahul's and Rahul paid", { bill: lunch, split: both, id: null }, now(theirs)).done, null);
+  const dear = sharing("the total was 300", { bill: lunch, split: both, id: "b1" }, { bill: { ...lunch, total: 300 }, split: both });
+  assert.deepEqual([dear.bill.total, dear.done?.changed[0]?.amount, dear.done?.changed[0]?.id], [300, 300, "b1"]);
+});
+
+test("an entry keeps the bill it came from", async () => {
+  const [entry] = (await readRequest(form({ today: "2026-12-26", entries: [{ ...tea, day: "2026-12-25", id: "a1", paper: { bill: lunch, split: allMine(lunch) } }] }))).entries;
+  assert.deepEqual(entry!.paper, { bill: lunch, split: allMine(lunch) });
+  assert.match(numbered([entry!]).lines, /\(Tea, Toast\)/);
+  const [plain] = (await readRequest(form({ today: "2026-12-26", entries: [{ ...tea, day: "2026-12-25", id: "a1", paper: { bill: { total: -1 } } }] }))).entries;
+  assert.equal(plain!.paper, undefined);
 });
 
 test("only a JPEG or PNG is read", async () => {

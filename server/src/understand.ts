@@ -1,5 +1,6 @@
 import { addDays, weekday, type Aim, type Entry } from "./ledger.ts";
 import { CATEGORIES, equalParts, KINDS, perPerson, type Category, type Heard, type Kind, type Person } from "./money.ts";
+import { dishes } from "./split.ts";
 import { chat, oneWay } from "./sarvam.ts";
 import type { Turn } from "./talk.ts";
 
@@ -181,7 +182,7 @@ export const before = (talk: Turn[]) =>
 
 /** Without amounts, or "I got a haircut" is written down at the price of the last one. */
 const latest = (recent: Entry[]) => recent.map((e) =>
-  `${e.title}${e.people.length ? ` with ${e.people.slice(0, 5).map((p) => p.name).join(", ")}` : ""}, ${dated(e.day)}`).join("\n");
+  `${e.title}${dishes(e)}${e.people.length ? ` with ${e.people.slice(0, 5).map((p) => p.name).join(", ")}` : ""}, ${dated(e.day)}`).join("\n");
 
 /** "Priya gave me 100" pays her debt back when she has one. Only the book knows that. */
 const owing = (name: string, paise = 0) => (paise > 0 ? `${name} (owes the speaker)` : paise < 0 ? `${name} (the speaker owes them)` : name);

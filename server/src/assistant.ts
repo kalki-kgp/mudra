@@ -1,6 +1,7 @@
 import { addDays, balances, between, canBuy, isDay, knowsMoney, month, pocket, total, usualMonth, weekday, type Entry, type Settings, type Verdict } from "./ledger.ts";
-import { CATEGORIES, type Category } from "./money.ts";
+import { CATEGORIES, toPaise, type Category } from "./money.ts";
 import { chat, type Message } from "./sarvam.ts";
+import { extras, ME, portions, stillOpen, type Eater, type Paper } from "./split.ts";
 import type { Turn } from "./talk.ts";
 import { DEFAULT_ENGINE, orBackup, type Engine } from "./understand.ts";
 
@@ -46,6 +47,8 @@ export interface Known {
   entries: Entry[];
   settings: Settings;
   talk?: Turn[];
+  /** The bill on their screen. */
+  paper?: Paper | null;
 }
 
 const nullable = (schema: object) => ({ anyOf: [schema, { type: "null" }] });
@@ -241,9 +244,22 @@ export interface Answer {
 
 const ABOUT_MUDRA = `Mudra is a money book they talk to.
 It can write down what they spent, earned, lent, borrowed or shared, correct or take out an entry, and keep their savings goal and the money they have now.
+It can read a photo of a bill, and split it once they say who had what.
 It can tell if and when they can afford something, where the money went, how to save, and who owes whom.
 It can't pay anyone, send messages or reminders, or read a bank account. It only knows rupees, and writes a payment down once it is made.
 They can delete everything in Settings.`;
+
+const hadBy = (who: Eater[] = []) => (who.length ? ` (had by ${who.map((e) => (e.name === ME ? "the user" : e.name)).join(", ")})` : "");
+
+/** What is on the latest bills, for "how much was the biryani?" */
+function bills({ paper, entries }: Known): string[] {
+  const kept = entries.filter((e) => e.paper).slice(-3).map((e) => ({ ...e.paper!, id: e.id }));
+  const all = paper ? [...kept.filter((k) => JSON.stringify(k.bill) !== JSON.stringify(paper.bill)), paper] : kept;
+  return all.map(({ bill, split, edited }) => {
+    const parts = edited || stillOpen(bill, split) ? "" : ` Parts: ${portions(bill, split).map((p) => `${p.name === ME ? "the user" : p.name} ${rs(p.paise)}`).join(", ")}.`;
+    return `Bill from ${bill.shop}, ${longDay(bill.day)}: ${bill.lines.map((l, i) => `${l.count} ${l.name} ${rs(toPaise(l.amount))}${hadBy(split.who[i])}`).join(", ")}${extras(bill) ? `, ${extras(bill) > 0 ? "tax and charges" : "discount"} ${rs(Math.abs(extras(bill)))}` : ""}. Total ${rs(toPaise(bill.total))}.${parts}`;
+  });
+}
 
 /** situation: what the answer has to deal with, when it isn't a plain question. */
 export async function answer(
@@ -251,7 +267,7 @@ export async function answer(
 ): Promise<Answer> {
   const { today, entries, settings, talk = [] } = book;
   const p = await plan(key, question, book);
-  const known = [...facts(p, entries, settings, today), ...(situation ? [ABOUT_MUDRA] : [])].join("\n");
+  const known = [...facts(p, entries, settings, today), ...bills(book), ...(situation ? [ABOUT_MUDRA] : [])].join("\n");
   const { name, script } = LANGUAGES[p.language];
   // Indian languages borrow English words freely. The other way round, English turns into Hinglish.
   const voice = p.language === "en-IN"

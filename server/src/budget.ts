@@ -4,6 +4,8 @@
 export const price = {
   /** The language models behind one sentence. Most cost 5, and a correction in a very long book up to 18. */
   words: 20,
+  /** With bills in the book, one more call to see which one is meant, and one for each bill in the sentence. */
+  bills: 15,
   /** Document AI is 100 paise a page. The model that checks a page that doesn't add up takes less than 5. */
   photo: 105,
   /** Saaras is 49 paise a minute. Phones record speech at 4 kB a second or more. */
