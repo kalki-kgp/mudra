@@ -151,7 +151,7 @@ const exactly = (raw: unknown, today: string) => {
 export const FIELDS = `- kind
   "spent": I paid, for myself or my home.
   "received": money that is now mine: salary, refund, cashback, gift, sale.
-  "split": I paid the bill and at least one other person must give me back a part, or all of it.
+  "split": I paid the bill and at least one other person must give me back a part, or all of it. Eating, going or doing something with a person is shared too: "movie with Neha 500", "नेहासोबत जेवण 400". Buying something for a person is not.
   "they_paid": another person paid a bill for us both, or for me, and I owe my part.
   "lent": I gave someone money as a loan (udhaar, usne, उसने दिले, उधार दिया).
   "borrowed": I took money as a loan (उसने घेतले, उधार लिया).
@@ -172,7 +172,7 @@ export const FIELDS = `- kind
   date: the day of the month, 12 for "12 तारखेला" or "on the 12th". month: 1 to 12 if they named the month.
   What they didn't say is null, and all of it is null when they named no day. A day said once counts for every payment in the sentence: in "Milk 60, bread 40 yesterday" both have ago 1.`;
 
-export const NAMES = `Names in Latin letters without ji, bhai, dada or case endings: "अमितला", "अमितने", "अमितकडून" and "अमित को" are all "Amit". Family words are people: "Aai", "Baba", "Mummy", "Papa". A shop, app or company is not a person.`;
+export const NAMES = `Names in Latin letters without ji, bhai, dada or case endings: "अमितला", "अमितने", "अमितकडून" and "अमित को" are all "Amit". Family words are people: "Aai", "Baba", "Mummy", "Papa". "My cousin Rohan" is one person, "Rohan". A shop, app or company is not a person.`;
 
 export const before = (talk: Turn[]) =>
   (talk.length ? `\n\nJust before this:\n${talk.map((t) => `Speaker: ${t.said}\nMudra: ${t.reply}`).join("\n")}` : "");
