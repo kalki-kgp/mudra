@@ -16,8 +16,18 @@ export interface Engine {
 /** Best of the four graded in evals/: 59 of 60, about 0.4 s. Hosted on Sarvam Token Factory. */
 export const DEFAULT_ENGINE: Engine = { model: "deepseekv4.1-flash-1214", reasoning_effort: "none" };
 
-/** Weaker at this (51 of 60) but a different model, so one outage does not stop logging. */
-export const BACKUP_ENGINE: Engine = { model: "sarvam-105b-conversations" };
+/** As good in evals/, and with its own limit of calls a minute. Sarvam 105B made more mistakes there. */
+export const BACKUP_ENGINE: Engine = { model: "deepseekv4.1-flash-1017", reasoning_effort: "none" };
+
+/** Asks the second model when the first one fails or has had too many calls this minute. */
+export async function orBackup<T>(ask: (engine: Engine) => Promise<T>): Promise<T> {
+  try {
+    return await ask(DEFAULT_ENGINE);
+  } catch (error) {
+    console.warn("using the backup model", error);
+    return ask(BACKUP_ENGINE);
+  }
+}
 
 const nullable = (type: string) => ({ anyOf: [{ type }, { type: "null" }] });
 

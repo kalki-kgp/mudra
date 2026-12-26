@@ -2,7 +2,7 @@ import { answer, isLanguage, type Answer, type Language } from "./assistant.ts";
 import { addDays, isDay, type Entry, type Settings } from "./ledger.ts";
 import { effect, type Effect } from "./money.ts";
 import { speak, transcribe } from "./sarvam.ts";
-import { BACKUP_ENGINE, clean, DEFAULT_ENGINE, understand, type Understood } from "./understand.ts";
+import { clean, orBackup, understand } from "./understand.ts";
 
 export interface Request {
   audio: File | null;
@@ -59,20 +59,11 @@ export async function readRequest(form: FormData): Promise<Request> {
   };
 }
 
-async function understandOrBackup(key: string, text: string, today: string, known: string[]): Promise<Understood> {
-  try {
-    return await understand(key, text, today, known, DEFAULT_ENGINE);
-  } catch (error) {
-    console.warn("understand: using the backup model", error);
-    return understand(key, text, today, known, BACKUP_ENGINE);
-  }
-}
-
 export async function listen(key: string, r: Request): Promise<Reply> {
   const heard = r.audio ? (await transcribe(key, r.audio, r.audio.name || "audio.m4a")).text : r.text;
   if (!heard) return { type: "nothing", heard: "" };
   const known = [...new Set(r.entries.flatMap((e) => e.people.map((p) => p.name)))].slice(-100);
-  const got = await understandOrBackup(key, heard, r.today, known);
+  const got = await orBackup((engine) => understand(key, heard, r.today, known, engine));
   if (got.intent === "ask") {
     return { type: "answer", heard, ...(await answer(key, heard, r.entries, r.settings, r.today)) };
   }

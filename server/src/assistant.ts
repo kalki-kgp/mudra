@@ -1,7 +1,7 @@
 import { addDays, balances, between, canBuy, isDay, knowsMoney, month, pocket, total, weekday, type Entry, type Settings, type Verdict } from "./ledger.ts";
 import { CATEGORIES, type Category } from "./money.ts";
 import { chat, type Message } from "./sarvam.ts";
-import type { Engine } from "./understand.ts";
+import { DEFAULT_ENGINE, orBackup, type Engine } from "./understand.ts";
 
 const LANGUAGES = {
   "mr-IN": { name: "Marathi", letters: /\p{Script=Devanagari}/gu }, "hi-IN": { name: "Hindi", letters: /\p{Script=Devanagari}/gu },
@@ -14,9 +14,10 @@ const LANGUAGES = {
 export type Language = keyof typeof LANGUAGES;
 export const isLanguage = (v: unknown): v is Language => typeof v === "string" && v in LANGUAGES;
 
-const PLANNER = { model: "deepseekv4.1-flash-1214", reasoning_effort: "none" };
 /** Of four graded in evals/, the only one right on every question. Others swapped who owes whom. */
 export const WRITER: Engine = { model: "gemma4" };
+/** Second in that grading. It has its own limit of calls a minute, so it can step in for a call that fails. */
+const BACKUP_WRITER: Engine = { model: "sarvam-105b-conversations" };
 
 interface Look {
   from: string;
@@ -60,8 +61,8 @@ const PLAN_SCHEMA = {
 export async function plan(key: string, question: string, today: string, entries: Entry[]): Promise<Plan> {
   const people = [...new Set(entries.flatMap((e) => e.people.map((p) => p.name)))];
   const titles = [...new Set(entries.map((e) => e.title))].slice(0, 150);
-  const reply = await chat(key, {
-    ...PLANNER,
+  const reply = await orBackup((engine) => chat(key, {
+    ...engine,
     max_tokens: 800,
     messages: [
       {
@@ -77,7 +78,7 @@ Titles: ${titles.join(", ") || "none"}`,
       { role: "user", content: question },
     ],
     response_format: { type: "json_schema", json_schema: { name: "plan", strict: true, schema: PLAN_SCHEMA } },
-  });
+  }));
   const raw = JSON.parse(reply.content ?? "null") as Partial<Plan> | null;
   return {
     language: isLanguage(raw?.language) ? raw.language : "en-IN",
@@ -212,8 +213,13 @@ ${known}`,
     },
     { role: "user", content: question },
   ];
-  for (const engine of [writer, writer, PLANNER]) {
-    const text = (await chat(key, { ...engine, max_tokens: 400, messages })).content?.trim() ?? "";
+  for (const engine of [writer, writer, DEFAULT_ENGINE]) {
+    const write = (by: Engine) => chat(key, { ...by, max_tokens: 400, messages });
+    const reply = await write(engine).catch((error: unknown) => {
+      console.warn("using the backup writer", error);
+      return write(BACKUP_WRITER);
+    });
+    const text = reply.content?.trim() ?? "";
     const wrong = invented(text, `${known}\n${question}`);
     const readable = inOwnScript(text, p.language);
     if (readable && !wrong.length) {
