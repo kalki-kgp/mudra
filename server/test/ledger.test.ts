@@ -91,6 +91,24 @@ test("waiting until a month in which it fits, the goal too", () => {
   assert.equal(canBuy(poor, { opening: 0, goal: 0 }, "2026-12-20", 50000).from, null, "waiting doesn't help when nothing is kept");
 });
 
+test("a second month, for when the goal is paused", () => {
+  const buy = (price: number, goal: number, aim?: { amount: number; by: string }) => {
+    const { from, sooner } = canBuy(twoMonths, { opening: 0, goal, aim: aim && { title: "Trip", ...aim } }, "2026-12-20", price);
+    return [from, sooner];
+  };
+  // 29,100 short, and 15,000 kept in a usual month.
+  assert.deepEqual(buy(60000, 10000), ["2027-08", "2027-02"]);
+  assert.deepEqual(buy(60000, 15000), [null, "2027-02"], "never with the goal, soon without it");
+  assert.deepEqual(buy(60000, 0), ["2027-02", null], "no goal to pause");
+  assert.deepEqual(buy(25000, 10000), ["2027-01", null], "with the goal paused it fits today");
+  assert.deepEqual(buy(1000, 10000), [null, null], "fits now");
+  // A trip in March takes 10,000 in December, January and February. Then all 15,000 is free: 59,100 short by then.
+  assert.deepEqual(buy(60000, 10000, { amount: 30000, by: "2027-03-20" }), ["2027-04", "2027-02"]);
+  // The goal is met without the shoes, but not in time with them.
+  assert.deepEqual(buy(60000, 20000, { amount: 60000, by: "2027-03-20" }), ["2027-06", "2027-02"]);
+  assert.deepEqual(buy(60000, 30000, { amount: 90000, by: "2027-03-20" }), [null, "2027-02"], "the trip can't be paid for in time, bought or not");
+});
+
 test("a sum for a later day becomes an amount for each month", () => {
   const aim = (amount: number, by: string) => monthlyFor({ title: "Trip", amount, by }, "2026-12-26") / 100;
   assert.equal(aim(50000, "2027-06-30"), 8334);

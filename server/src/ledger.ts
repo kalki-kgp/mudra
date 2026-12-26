@@ -120,11 +120,11 @@ export function month(entries: Entry[], today: string): Month {
   };
 }
 
+/** How many months are left to save in, this one too. */
+const monthsUntil = (by: string, today: string) => Math.max(1, Math.round((utc(by) - utc(today)) / DAY / 30.44));
+
 /** Paise to keep each month to reach an aim in time, rounded up to a whole rupee. */
-export function monthlyFor(aim: Aim, today: string): number {
-  const months = Math.max(1, Math.round((utc(aim.by) - utc(today)) / DAY / 30.44));
-  return Math.ceil(aim.amount / months) * 100;
-}
+export const monthlyFor = (aim: Aim, today: string): number => Math.ceil(aim.amount / monthsUntil(aim.by, today)) * 100;
 
 /** Paise a normal month brings in and takes out, from what the book has seen. */
 export function usualMonth(entries: Entry[], today: string): { income: number; spend: number; keeps: number } {
@@ -140,17 +140,27 @@ export function usualMonth(entries: Entry[], today: string): { income: number; s
 /** Further ahead than this, a guess from two months of spending means nothing. */
 const MONTHS_AHEAD = 24;
 
-/**
- * The first month in which it can be bought with the goal kept every month until then, as YYYY-MM.
- * null if it fits now, or not in two years. Only what a month keeps above the goal can go into the price.
- */
-function fitsFrom(entries: Entry[], today: string, left: number, goal: number): string | null {
-  const spare = usualMonth(entries, today).keeps - goal;
-  if (left >= goal || spare <= 0) return null;
-  const months = Math.ceil((goal - left) / spare);
-  if (months > MONTHS_AHEAD) return null;
+/** The first month from the next one on that is enough, as YYYY-MM. null if none is in two years. */
+function firstMonth(today: string, enough: (monthsOn: number) => boolean): string | null {
   const [y = 0, m = 0] = today.split("-").map(Number);
-  return new Date(Date.UTC(y, m - 1 + months, 1)).toISOString().slice(0, 7);
+  for (let n = 1; n <= MONTHS_AHEAD; n++) {
+    if (enough(n)) return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7);
+  }
+  return null;
+}
+
+/** When waiting makes it fit: with the goal kept every month until then, and with the goal paused. */
+function waiting(entries: Entry[], { aim }: Settings, today: string, { left, price, goal }: { left: number; price: number; goal: number }) {
+  if (left >= goal) return { from: null, sooner: null };
+  const { keeps } = usualMonth(entries, today);
+  // Saving for a trip in June ends in June. Any other goal goes on.
+  const last = aim ? monthsUntil(aim.by, today) - 1 : Infinity;
+  const spare = (n: number) => left + n * keeps - goal * (Math.min(n, last) + 1);
+  const from = firstMonth(today, (n) => spare(n) >= 0 &&
+    // Bought before that day, the rest of the saving still has to fit. Bought after it, the saving comes first.
+    (last === Infinity || spare(last) + (n > last ? price : 0) >= 0));
+  const sooner = left < 0 && goal > 0 ? firstMonth(today, (n) => left + n * keeps >= 0) : null;
+  return { from, sooner: sooner === from ? null : sooner };
 }
 
 export interface Verdict {
@@ -164,8 +174,10 @@ export interface Verdict {
   left: number;
   /** Days of normal spending this costs. null before there is any spending. */
   daysOfSpending: number | null;
-  /** YYYY-MM from which it fits, the goal too. null if it fits now or can't be told. */
+  /** YYYY-MM from which it fits, the goal too. null if it fits now, or not in two years. */
   from: string | null;
+  /** YYYY-MM from which it fits if they stop saving for the goal until then. null if that isn't any sooner. */
+  sooner: string | null;
 }
 
 /** Can they buy it? "tight" means affordable, but it eats into the month's savings goal. */
@@ -180,6 +192,6 @@ export function canBuy(entries: Entry[], settings: Settings, today: string, rupe
     verdict: left < 0 ? "no" : left < goal ? "tight" : "yes",
     price, inHand, restOfMonth, goal, left,
     daysOfSpending: dailyPace > 0 ? Math.round(price / dailyPace) : null,
-    from: fitsFrom(entries, today, left, goal),
+    ...waiting(entries, settings, today, { left, price, goal }),
   };
 }

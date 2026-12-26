@@ -96,7 +96,7 @@ export async function plan(key: string, question: string, { today, entries, talk
 This month so far, the same days of last month, money in hand and who owes whom are always looked up, so leave those out.
 - language: the language the question is spoken in, even if written in Latin letters or mixed with English. If every word is English, it is en-IN.
 - looks: extra searches, only if the question needs them: another period, one category, one person or one kind of thing. from and to are YYYY-MM-DD, both included. words is one English title from the list below. Unused filters are null.
-- buy: the price in rupees if they are asking whether or when to buy or afford something, else null. If they mean the thing just talked about, its price. Always a price they said, never one you worked out.
+- buy: the price in rupees if they are asking whether or when to buy or afford something, else null. A bare "so when?" or "when can I get it?", in any language, means the thing just talked about, so its price. Always a price they said, never one you worked out.
 - monthly: if they are asking about paying every month, like an EMI, a loan or a subscription: rupees each month and for how many months, null if not said. Then buy is null.
 People: ${people.join(", ") || "none"}
 Titles: ${titles.join(", ") || "none"}${before(talk)}`,
@@ -185,7 +185,9 @@ export function facts(p: Pick<Plan, "looks" | "buy"> & Partial<Plan>, entries: E
       `Left at month end if bought: ${v.left < 0 ? "short by " : ""}${rs(v.left)}` +
       (v.daysOfSpending ? `. The price equals ${v.daysOfSpending} days of everyday spending` : ""));
     if (v.verdict !== "yes") {
-      lines.push(v.from ? `If they wait: from ${monthName(v.from)} they can buy it and still keep the goal`
+      if (v.sooner) lines.push(`If they wait and save nothing for the goal until then: they can buy it from ${monthName(v.sooner)}`);
+      lines.push(v.from ? `If they wait${v.goal ? " and keep saving for the goal every month" : ""}: they can buy it from ${monthName(v.from)}`
+        : v.sooner ? "If they wait and keep saving for the goal every month: it doesn't fit in the next two years"
         : "If they wait: at this pace waiting doesn't make it fit. They have to spend less or earn more first");
     }
   }
@@ -261,6 +263,7 @@ export async function answer(
       content: `You are a friend who is good with money, talking to the user about their own money book. ${voice}
 Answer the question in the first sentence. Add one useful sentence only if the facts support it. Two short sentences at most. No lists, no greeting, no emoji.
 Use only numbers from the facts, written as digits like ₹1,250. Never calculate a new number. Say dates the way people do, like "19 December" or "yesterday". Never mention "facts", "entries" or "records". Only if the answer really isn't below, say you don't have it in the book.
+If they ask when they can buy it and the facts give one month with the goal and another without it, say both months and which is which.
 You can only talk. Never say or promise that you wrote, saved, reminded or changed anything.${situation ? `\n${situation}` : ""}
 
 Today is ${weekday(today)} ${today}.

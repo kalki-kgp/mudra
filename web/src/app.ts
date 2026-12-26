@@ -401,7 +401,7 @@ function stageFor(t: Turn): HTMLElement[] {
     case "answered":
       return [
         heard(t.heard),
-        h("p", { className: "big answer", lang: t.language }, t.text),
+        h("p", { className: t.text.length > 70 ? "big answer long" : "big answer", lang: t.language }, t.text),
         ...(t.verdict ? [working(t.verdict)] : []),
         h("p", { className: "after" }, ...(t.verdict && t.verdict.verdict !== "yes" ? sayNext(t.heard, "when") : []), h("button", {
           type: "button", className: "on-gold", id: "voice", hidden: true,
@@ -448,6 +448,8 @@ function working(v: Verdict): HTMLElement {
   const rest = inHand - price - left;
   const row = (name: string, paise: number, className = "") =>
     h("tr", { className }, h("th", { scope: "row" }, name), h("td", {}, rupees(paise)));
+  const buyIn = (name: string, month: string | null) =>
+    month && h("tr", {}, h("th", { scope: "row" }, name), h("td", {}, dayText(`${month}-01`, { month: "long", year: "numeric" })));
   return h("table", { className: "working" },
     h("caption", { className: "unseen" }, "How Mudra worked it out"),
     h("tbody", {},
@@ -455,7 +457,9 @@ function working(v: Verdict): HTMLElement {
       row("If you buy it", -price),
       rest !== 0 && row("Your usual spending until month end", -rest),
       row(`Left on ${dayText(end, { day: "numeric", month: "long" })}`, left, "sum"),
-      v.goal > 0 && row("Your savings goal", v.goal)));
+      v.goal > 0 && row("Your savings goal", v.goal),
+      buyIn("Pause the goal, and you can buy it in", v.sooner),
+      buyIn(v.goal > 0 ? "Keep the goal, and you can buy it in" : "You can buy it in", v.from)));
 }
 
 // The book

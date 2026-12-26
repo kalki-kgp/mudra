@@ -148,6 +148,10 @@ private struct Working: View {
             Divider()
             row("Left on \(lastDay)", left).fontWeight(.semibold)
             if verdict.goal > 0 { row("Your savings goal", verdict.goal) }
+            if let month = verdict.sooner { row("Pause the goal, and you can buy it in", month: month) }
+            if let month = verdict.from {
+                row(verdict.goal > 0 ? "Keep the goal, and you can buy it in" : "You can buy it in", month: month)
+            }
         }
         .font(.subheadline)
         .multilineTextAlignment(.leading)
@@ -157,6 +161,14 @@ private struct Working: View {
     private func row(_ name: String, _ paise: Int) -> some View {
         LabeledContent(name) { Text(paise.rupees).monospacedDigit().foregroundStyle(.primary) }
     }
+
+    private func row(_ name: String, month: String) -> some View {
+        let day = try? Date("\(month)-01", strategy: .iso8601.year().month().day())
+        return LabeledContent(name) { Text(day?.formatted(Self.month) ?? month).foregroundStyle(.primary) }
+    }
+
+    /// The day was read as midnight in Greenwich, so it is written that way too.
+    private static let month = Date.FormatStyle(timeZone: .gmt).month(.wide).year()
 
     private var lastDay: String {
         let calendar = Calendar.current

@@ -56,6 +56,7 @@ h1 { font-size: var(--text-display); font-weight: 750; line-height: 0.98; letter
 .lead { max-inline-size: 30rem; color: var(--color-on-counter-2); text-wrap: pretty; }
 .big { font-size: var(--text-xl); font-weight: 650; line-height: 1.2; text-wrap: balance; }
 .answer { line-height: 1.35; font-stretch: 100%; }
+.answer.long { font-size: var(--text-l); }
 .heard { color: var(--color-on-counter-2); overflow-wrap: anywhere; }
 .logged { display: grid; gap: var(--space-s); }
 .logged span { display: block; }

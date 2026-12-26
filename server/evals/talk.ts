@@ -39,6 +39,7 @@ const swap = (id: string, more: Partial<Entry>) => book.map((x) => (x.id === id 
 const wrote: Turn[] = [{ said: "काल dinner चे 1200 दिले, अर्धे राहुलचे", reply: "Written in the book: Dinner ₹1,200, Rahul owes you ₹600" }];
 const shoes: Turn[] = [{ said: "Should I buy shoes for 3,000?", reply: "You can pay for them, but you'll miss your savings goal this month." }];
 const joote: Turn[] = [{ said: "3000 के shoes ले लूँ क्या?", reply: "ले सकते हो, लेकिन इस महीने का savings goal पूरा नहीं होगा।" }];
+const phone: Turn[] = [{ said: "Should I buy a phone for 40,000?", reply: "No, money would run out before the month ends." }];
 const both: Turn[] = [{ said: "Auto 80 and milk 60", reply: "Written in the book: Auto ₹80; Milk ₹60" }];
 
 type Check = (r: Reply) => string | null;
@@ -167,6 +168,9 @@ const CASES: { say: string; talk?: Turn[]; book?: Entry[]; want: Check }[] = [
   // Follow-ups
   { say: "What about 2000?", talk: shoes, want: answers("en-IN", 2000) },
   { say: "और 2000 के?", talk: joote, want: answers("hi-IN", 2000) },
+  // One month with the goal paused, another with it kept
+  { say: "So when can I buy it?", talk: phone, want: answers("en-IN", 40000, /(February|March|April|May).*2027.*(2027|2028)/) },
+  { say: "मग कधी घेता येईल?", talk: phone, want: answers("mr-IN", 40000, /2027.*(2027|2028)/) },
   { say: "So when can I buy them?", talk: shoes, want: answers("en-IN", 3000, /January|wait|month/i) },
   { say: "मग कधी घेऊ?", talk: [{ said: "3000 चे shoes घेऊ का?", reply: "घेऊ शकतोस, पण या महिन्याचं savings goal चुकेल." }], want: answers("mr-IN", 3000) },
   { say: "Ok, I bought them", talk: shoes, want: does({ added: [["spent", 3000]] }) },

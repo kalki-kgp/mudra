@@ -47,6 +47,10 @@ nonisolated struct Verdict: Decodable, Equatable {
     var restOfMonth: Int
     var goal: Int
     var left: Int
+    /// YYYY-MM from which it fits, the goal too.
+    var from: String?
+    /// YYYY-MM from which it fits with the goal paused until then, when that is sooner.
+    var sooner: String?
 }
 
 /// One earlier turn, so "no, it was 800" and "when, then?" make sense.

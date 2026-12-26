@@ -17,7 +17,7 @@ It opens on a made-up month so you can try it straight away. Press an example, t
 - Logs spending, income, loans and shared bills from one spoken sentence, even one that mixes languages.
 - Corrects or removes any entry when you say so, even two at once: "the auto was 90 and the milk was 50". It remembers the last few sentences, so "no, it was 800" is enough. Everything can be undone.
 - Asks when something is missing. "I got a haircut" gets you "How much was it?", never a guess.
-- Tells you if you can afford something, and if not, from which month. It takes the money you have, your usual spending until the month ends and your savings goal into account. It does the same for an EMI.
+- Tells you if you can afford something, and if not, from which month: one month if you keep saving for your goal, and an earlier one if you pause it. It takes the money you have and your usual spending into account. It does the same for an EMI.
 - Sets a goal when you say one: "save 50,000 by June for a trip" becomes ₹8,334 a month.
 - Keeps track of who owes whom, and settles it in one press.
 - Shows where the money went, against the same days of last month.
@@ -62,7 +62,7 @@ npx wrangler deploy
 npm test                                          # money rules, balances, credit limit
 npm run typecheck
 SARVAM_API_KEY=your-key node evals/understand.ts  # 72 typed sentences
-SARVAM_API_KEY=your-key node evals/talk.ts        # 114 corrections, goals and follow-ups
+SARVAM_API_KEY=your-key node evals/talk.ts        # 116 corrections, goals and follow-ups
 SARVAM_API_KEY=your-key node evals/languages.ts   # 11 languages, spoken
 ```
 
