@@ -30,7 +30,7 @@ It opens on a made-up month so you can try it straight away. Press an example, t
 4. For a question, code works out the facts and `gemma4` on Token Factory words the answer. If the answer has a number that isn't in the facts, Mudra throws it away and asks again. **Sarvam 105B** writes the answer when `gemma4` can't.
 5. **Bulbul** (`bulbul:v4-flash`) says the answer in the language you asked in.
 
-Marathi, Hindi, English, Bengali, Gujarati, Kannada, Malayalam, Odia, Punjabi, Tamil and Telugu work. `server/evals/languages.ts` speaks five sentences in each of them, two of them follow-ups, listens to them and checks the result.
+Marathi, Hindi, English, Bengali, Gujarati, Kannada, Malayalam, Odia, Punjabi, Tamil and Telugu work. `server/evals/languages.ts` speaks seven sentences in each of them, four of them follow-ups, listens to them and checks the result.
 
 Your book stays in your browser. The server keeps no recordings and no entries. It counts credits per visitor for two days, under a hash that changes daily.
 
