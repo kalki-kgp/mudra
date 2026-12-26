@@ -1,6 +1,6 @@
 import { addDays, weekday, type Aim, type Entry } from "./ledger.ts";
 import { CATEGORIES, equalParts, KINDS, perPerson, type Category, type Heard, type Kind, type Person } from "./money.ts";
-import { chat } from "./sarvam.ts";
+import { chat, oneWay } from "./sarvam.ts";
 import type { Turn } from "./talk.ts";
 
 export const INTENTS = [
@@ -275,7 +275,7 @@ function lastDay(today: string, a: Record<string, unknown>): string | null {
 }
 
 /** The letters and digits only, to find a quote whatever its commas and capitals. */
-const bare = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
+export const bare = (text: string) => oneWay(text).toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
 
 /** "Was" in the 11 languages. It corrects, but it is also how people tell of a new payment: "cab was 900". */
 const WAS = /^(?:was|were|tha|thi|the|hota|hoti|hote|था|थी|थे|होता|होती|होते|होतं|ছিল|હતો|હતી|હતું|હતા|ਸੀ|ਸਨ|ଥିଲା|இருந்தது|ఉంది|అయ్యింది|ಇತ್ತು|ಆಗಿತ್ತು|ആയിരുന്നു)$/u;

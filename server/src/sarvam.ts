@@ -58,13 +58,16 @@ export interface ChatOptions {
   tool_choice?: unknown;
 }
 
+/** "ோ" and "য়" can be stored as one sign or as two. A quote is only found in a sentence when both are stored the same way. */
+export const oneWay = (text: string) => text.normalize("NFC");
+
 export async function chat(key: string, options: ChatOptions): Promise<Message> {
   const r = (await call(
     key, "/v2/chat/completions", JSON.stringify({ temperature: 0, ...options }), true,
   )) as { choices?: { message: Message }[] };
   const message = r.choices?.[0]?.message;
   if (!message) throw new SarvamError(502, "empty reply");
-  return message;
+  return { ...message, ...(message.content && { content: oneWay(message.content) }) };
 }
 
 /** Bulbul: returns MP3 audio as base64. */
