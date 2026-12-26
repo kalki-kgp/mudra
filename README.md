@@ -62,7 +62,7 @@ npx wrangler deploy
 npm test                                          # money rules, balances, credit limit
 npm run typecheck
 SARVAM_API_KEY=your-key node evals/understand.ts  # 72 typed sentences
-SARVAM_API_KEY=your-key node evals/talk.ts        # 116 corrections, goals and follow-ups
+SARVAM_API_KEY=your-key node evals/talk.ts        # 121 corrections, goals and follow-ups
 SARVAM_API_KEY=your-key node evals/languages.ts   # 11 languages, spoken
 ```
 
