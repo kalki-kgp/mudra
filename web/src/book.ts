@@ -80,7 +80,7 @@ export function detail(e: Entry): string | null {
       if (x.debts.length === 1) return `${names} ${names === "Friends" ? "owe" : "owes"} you ${rupees(first)}`;
       return x.debts.every((d) => d.paise === first)
         ? `${names} owe you ${rupees(first)} each`
-        : `${names} owe you ${rupees(x.debts.reduce((sum, d) => sum + d.paise, 0))}`;
+        : `${names} owe you ${rupees(x.debts.reduce((sum, d) => sum + d.paise, 0))} in all`;
     }
     case "they_paid": return `${names} paid, you owe ${rupees(x.spend)}`;
     case "lent": return `Lent to ${names}`;
