@@ -2,8 +2,8 @@
 
 /** Paise per call. 100 paise is one Sarvam credit. Each is a little above Sarvam's price. */
 export const price = {
-  /** The language models behind one sentence or question. */
-  words: 10,
+  /** The language models behind one sentence. Most cost 5, and a correction in a very long book up to 18. */
+  words: 20,
   /** Saaras is 49 paise a minute. Phones record speech at 4 kB a second or more. */
   speech: (bytes: number) => Math.min(30, bytes / 4000) * (49 / 60),
   /** Bulbul is 200 paise for 1,000 characters. */
