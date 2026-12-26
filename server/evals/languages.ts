@@ -23,7 +23,7 @@ async function check(language: Language, i: number): Promise<void> {
   let got = "";
   try {
     const audio = new File([await say(key, { text, language })], "speech.mp3", { type: "audio/mpeg" });
-    const r = await listen(key, { audio, text: "", today: day, entries, settings });
+    const r = await listen(key, { audio, text: "", today: day, entries, settings, talk: [] });
     heard = r.heard;
     if (i === 0) {
       const e = r.type === "logged" ? r.entries[0] : undefined;

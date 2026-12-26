@@ -24,7 +24,7 @@ for (const q of QUESTIONS) {
   console.log(q);
   await Promise.all(writers.map(async (w) => {
     const start = performance.now();
-    const text = await answer(key, q, book, settings, today, w).then((a) => a.text, (e) => `FAILED ${e}`);
+    const text = await answer(key, q, { today, entries: book, settings }, undefined, w).then((a) => a.text, (e) => `FAILED ${e}`);
     console.log(`   ${w.model} ${((performance.now() - start) / 1000).toFixed(1)}s: ${text}`);
   }));
 }

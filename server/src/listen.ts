@@ -2,6 +2,7 @@ import { answer, isLanguage, type Answer, type Language } from "./assistant.ts";
 import { addDays, isDay, type Aim, type Entry, type Settings } from "./ledger.ts";
 import { effect, type Effect } from "./money.ts";
 import { speak, transcribe } from "./sarvam.ts";
+import type { Turn } from "./talk.ts";
 import { clean, orBackup, understand } from "./understand.ts";
 
 export interface Request {
@@ -11,6 +12,8 @@ export interface Request {
   today: string;
   entries: Entry[];
   settings: Settings;
+  /** The last few turns, oldest first. */
+  talk: Turn[];
 }
 
 export type Reply =
@@ -23,6 +26,7 @@ export class BadRequest extends Error {}
 const MAX_ENTRIES = 5000;
 /** 30 s, Saaras's limit, is well below this in any codec a phone records. */
 const MAX_AUDIO = 6_000_000;
+const MAX_TURNS = 4;
 
 const number = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
 
@@ -51,8 +55,11 @@ export async function readRequest(form: FormData): Promise<Request> {
     entries.push({ ...rest, day, ...(typeof id === "string" && id && { id: id.slice(0, 80) }) });
   }
   const settings = (meta.settings ?? {}) as Record<string, unknown>;
+  const talk = (Array.isArray(meta.talk) ? (meta.talk as Record<string, unknown>[]) : []).slice(-MAX_TURNS)
+    .map((t) => ({ said: String(t?.said ?? "").slice(0, 300), reply: String(t?.reply ?? "").slice(0, 400) }))
+    .filter((t) => t.said && t.reply);
   return {
-    audio: file, text, today: meta.today, entries,
+    audio: file, text, today: meta.today, entries, talk,
     settings: {
       opening: typeof settings.opening === "number" && Number.isFinite(settings.opening) ? settings.opening : null,
       goal: number(settings.goal),
@@ -73,7 +80,7 @@ export async function listen(key: string, r: Request): Promise<Reply> {
   const known = [...new Set(r.entries.flatMap((e) => e.people.map((p) => p.name)))].slice(-100);
   const got = await orBackup((engine) => understand(key, heard, r.today, known, engine));
   if (got.intent === "ask") {
-    return { type: "answer", heard, ...(await answer(key, heard, r.entries, r.settings, r.today)) };
+    return { type: "answer", heard, ...(await answer(key, heard, r)) };
   }
   if (got.intent === "none") return { type: "nothing", heard };
   return {

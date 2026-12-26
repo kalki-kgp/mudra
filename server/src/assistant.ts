@@ -1,6 +1,7 @@
 import { addDays, balances, between, canBuy, isDay, knowsMoney, month, pocket, total, usualMonth, weekday, type Entry, type Settings, type Verdict } from "./ledger.ts";
 import { CATEGORIES, type Category } from "./money.ts";
 import { chat, type Message } from "./sarvam.ts";
+import type { Turn } from "./talk.ts";
 import { DEFAULT_ENGINE, orBackup, type Engine } from "./understand.ts";
 
 const LANGUAGES = {
@@ -39,6 +40,14 @@ export interface Plan {
   monthly: { amount: number; months: number | null } | null;
 }
 
+/** The book and what was said about it just now. */
+export interface Known {
+  today: string;
+  entries: Entry[];
+  settings: Settings;
+  talk?: Turn[];
+}
+
 const nullable = (schema: object) => ({ anyOf: [schema, { type: "null" }] });
 const PLAN_SCHEMA = {
   type: "object",
@@ -71,9 +80,12 @@ const PLAN_SCHEMA = {
   },
 };
 
-export async function plan(key: string, question: string, today: string, entries: Entry[]): Promise<Plan> {
-  const people = [...new Set(entries.flatMap((e) => e.people.map((p) => p.name)))];
-  const titles = [...new Set(entries.map((e) => e.title))].slice(0, 150);
+const before = (talk: Turn[]) =>
+  (talk.length ? `\nJust before this:\n${talk.map((t) => `They: ${t.said}\nYou: ${t.reply}`).join("\n")}` : "");
+
+export async function plan(key: string, question: string, { today, entries, talk = [] }: Known): Promise<Plan> {
+  const people = [...new Set(entries.flatMap((e) => e.people.map((p) => p.name)))].slice(-100);
+  const titles = [...new Set(entries.map((e) => e.title))].slice(-150);
   const reply = await orBackup((engine) => chat(key, {
     ...engine,
     max_tokens: 800,
@@ -84,10 +96,10 @@ export async function plan(key: string, question: string, today: string, entries
 This month so far, the same days of last month, money in hand and who owes whom are always looked up, so leave those out.
 - language: the language the question is spoken in, even if written in Latin letters or mixed with English. If every word is English, it is en-IN.
 - looks: extra searches, only if the question needs them: another period, one category, one person or one kind of thing. from and to are YYYY-MM-DD, both included. words is one English title from the list below. Unused filters are null.
-- buy: the price in rupees if they are asking whether or when to buy or afford something, else null.
+- buy: the price in rupees if they are asking whether or when to buy or afford something, else null. If they mean the thing just talked about, its price. Always a price they said, never one you worked out.
 - monthly: if they are asking about paying every month, like an EMI, a loan or a subscription: rupees each month and for how many months, null if not said. Then buy is null.
 People: ${people.join(", ") || "none"}
-Titles: ${titles.join(", ") || "none"}`,
+Titles: ${titles.join(", ") || "none"}${before(talk)}`,
       },
       { role: "user", content: question },
     ],
@@ -139,7 +151,7 @@ export function facts(p: Pick<Plan, "looks" | "buy"> & Partial<Plan>, entries: E
   if (grew) lines.push(`Best place to save: ${grew.name}. Going back to last month's level saves ${rs(grew.more)}`);
   if (settings.goal > 0) lines.push(`Savings goal: ${rs(settings.goal * 100)} a month${m.now.income ? (saving >= settings.goal * 100 ? ", on track" : `, behind by ${rs(settings.goal * 100 - saving)}`) : ""}`);
   if (settings.aim) lines.push(`The goal is for: ${settings.aim.title}, ${rs(settings.aim.amount * 100)} by ${longDay(settings.aim.by)}`);
-  const owed = [...balances(entries)];
+  const owed = [...balances(entries)].sort(([, a], [, b]) => Math.abs(b) - Math.abs(a)).slice(0, 30);
   lines.push(owed.length
     ? `Balances: ${owed.map(([n, v]) => (v > 0 ? `${n} owes the user ${rs(v)}` : `the user owes ${n} ${rs(v)}`)).join("; ")}`
     : "Balances: nobody owes anybody");
@@ -225,11 +237,19 @@ export interface Answer {
   verdict: Verdict | null;
 }
 
+const ABOUT_MUDRA = `Mudra is a money book they talk to.
+It can write down what they spent, earned, lent, borrowed or shared, correct or take out an entry, and keep their savings goal and the money they have now.
+It can tell if and when they can afford something, where the money went, how to save, and who owes whom.
+It can't pay anyone, send messages or reminders, or read a bank account. It only knows rupees, and writes a payment down once it is made.
+They can delete everything in Settings.`;
+
+/** situation: what the answer has to deal with, when it isn't a plain question. */
 export async function answer(
-  key: string, question: string, entries: Entry[], settings: Settings, today: string, writer: Engine = WRITER,
+  key: string, question: string, book: Known, situation?: string, writer: Engine = WRITER,
 ): Promise<Answer> {
-  const p = await plan(key, question, today, entries);
-  const known = facts(p, entries, settings, today).join("\n");
+  const { today, entries, settings, talk = [] } = book;
+  const p = await plan(key, question, book);
+  const known = [...facts(p, entries, settings, today), ...(situation ? [ABOUT_MUDRA] : [])].join("\n");
   const { name, script } = LANGUAGES[p.language];
   // Indian languages borrow English words freely. The other way round, English turns into Hinglish.
   const voice = p.language === "en-IN"
@@ -241,16 +261,18 @@ export async function answer(
       content: `You are a friend who is good with money, talking to the user about their own money book. ${voice}
 Answer the question in the first sentence. Add one useful sentence only if the facts support it. Two short sentences at most. No lists, no greeting, no emoji.
 Use only numbers from the facts, written as digits like ₹1,250. Never calculate a new number. Say dates the way people do, like "19 December" or "yesterday". Never mention "facts", "entries" or "records". Only if the answer really isn't below, say you don't have it in the book.
-You can only talk. Never say or promise that you wrote, saved, reminded or changed anything.
+You can only talk. Never say or promise that you wrote, saved, reminded or changed anything.${situation ? `\n${situation}` : ""}
 
 Today is ${weekday(today)} ${today}.
 
 Facts:
 ${known}`,
     },
+    ...talk.flatMap((t): Message[] => [{ role: "user", content: t.said }, { role: "assistant", content: t.reply }]),
     { role: "user", content: question },
   ];
-  const verdict = p.buy && knowsMoney(entries, settings) ? canBuy(entries, settings, today, p.buy) : null;
+  const sources = `${known}\n${question}\n${before(talk)}`;
+  const verdict = p.buy && !situation && knowsMoney(entries, settings) ? canBuy(entries, settings, today, p.buy) : null;
   /** Right numbers in the wrong letters. Better than no answer. */
   let spare = "";
   for (const engine of [writer, writer, DEFAULT_ENGINE]) {
@@ -260,7 +282,7 @@ ${known}`,
       return write(BACKUP_WRITER);
     });
     const text = reply.content?.trim() ?? "";
-    const wrong = invented(text, `${known}\n${question}`);
+    const wrong = invented(text, sources);
     const readable = inOwnScript(text, p.language);
     if (readable && !wrong.length) return { text, language: p.language, verdict };
     if (!wrong.length) spare = text;
