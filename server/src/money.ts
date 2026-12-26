@@ -141,3 +141,66 @@ export function equalParts(heard: Heard): Heard {
   const equal = { ...heard, my_share: null, people: heard.people.map((p) => ({ ...p, share: null })) };
   return JSON.stringify(effect(equal)) === JSON.stringify(effect(heard)) ? equal : heard;
 }
+
+/** Kinds that are between me and one person. */
+const ONE_TO_ONE: Kind[] = ["lent", "borrowed", "got_back", "paid_back", "owes_me", "i_owe"];
+
+/** "Rahul and Priya paid me back" is two payments, because each settles their own debt. */
+export function perPerson(heard: Heard): Heard[] {
+  if (!ONE_TO_ONE.includes(heard.kind) || heard.people.length < 2) return [heard];
+  const said = heard.people.reduce((sum, p) => sum + toPaise(p.share ?? 0), 0);
+  const silent = heard.people.filter((p) => p.share === null).length;
+  const parts = silent ? divide(Math.max(0, toPaise(heard.amount) - said), silent) : [];
+  return heard.people.map((p) => ({
+    ...heard, amount: p.share ?? (parts.shift() ?? 0) / 100, people: [{ name: p.name, share: null }],
+  }));
+}
+
+/** What someone corrects in an entry. null means it was right. */
+export interface Fix {
+  amount: number | null;
+  title: string | null;
+  category: Category | null;
+  kind: Kind | null;
+  /** The other person who paid the bill. */
+  payer: string | null;
+  /** Everyone it was with, when that was wrong. A share only if it was said now. */
+  people: Person[] | null;
+  /** Any part said before no longer counts. */
+  equally: boolean;
+  heads: number | null;
+  my_share: number | null;
+  days_ago: number | null;
+}
+
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+/** The entry with only the corrected parts changed. */
+export function corrected(was: Heard, fix: Fix): Heard {
+  // "Rahul was there too" or "we were four" makes a payment of my own a shared bill.
+  const joined = was.kind === "spent" && (fix.people?.length || fix.heads) ? "split" : was.kind;
+  const kind = fix.payer ? "they_paid" : fix.kind ?? joined;
+  const shared = kind === "split" || kind === "they_paid";
+  // A part said earlier still counts, unless another one is said now.
+  let people = (fix.people ?? was.people).map((p) => ({
+    ...p, share: fix.equally ? null : p.share ?? was.people.find((old) => same(old.name, p.name))?.share ?? null,
+  }));
+  if (kind === "they_paid") {
+    // Whoever paid comes first, because that is who the money is owed to.
+    const payer = fix.payer ?? (was.kind === "they_paid" ? was.people[0]?.name : undefined);
+    const first = people.find((p) => payer && same(p.name, payer)) ?? (fix.payer ? { name: fix.payer, share: null } : null);
+    if (first) people = [first, ...people.filter((p) => !same(p.name, first.name))];
+  }
+  if (kind === "spent" || kind === "received") people = [];
+  if (!shared) people = people.slice(0, 1).map((p) => ({ ...p, share: null }));
+  const left = Math.max(0, was.people.length - people.length);
+  return equalParts({
+    kind, people,
+    amount: fix.amount ?? was.amount,
+    title: fix.title ?? was.title,
+    category: fix.category ?? was.category,
+    heads: shared ? fix.heads ?? (was.heads === null ? null : was.heads - left) : null,
+    my_share: shared && !fix.equally ? fix.my_share ?? was.my_share : null,
+    days_ago: fix.days_ago ?? was.days_ago,
+  });
+}
