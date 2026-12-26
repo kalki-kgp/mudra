@@ -1,11 +1,12 @@
 import type { Language } from "../../server/src/assistant.ts";
 import { addDays, month, openingFor, type Entry, type Verdict } from "../../server/src/ledger.ts";
-import type { Done, Reply } from "../../server/src/listen.ts";
+import type { Done, Reply, Shared } from "../../server/src/listen.ts";
+import { addsUp, allMine, entryFor, extras, ME, nobody, portions, SOMEONE, stillOpen, type Bill, type Eater, type Paper as Kept } from "../../server/src/split.ts";
 import { TAKEN_BACK, type Turn as Said } from "../../server/src/talk.ts";
-import { CATEGORIES, KINDS, type Category, type Kind } from "../../server/src/money.ts";
+import { CATEGORIES, KINDS, toPaise, UNNAMED, type Category, type Kind } from "../../server/src/money.ts";
 import {
   about, categoryName, dayText, dayTitle, detail, effectOf, emptyBook, exampleBook, KIND_NAMES, knowsMoney, lastOfMonth, line, loadMine,
-  needsPerson, onPaceToKeep, partsProblem, peopleIn, pocket, rupees, saveMine, shownPaise, today, type Book, type Line,
+  needsPerson, onPaceToKeep, partsProblem, peopleIn, pocket, rupees, saveMine, shownPaise, today, withPaper, type Book, type Line,
 } from "./book.ts";
 import { byId, h } from "./dom.ts";
 import { MEANING, NEXT_MEANING, SAMPLES } from "./samples.ts";
@@ -60,6 +61,7 @@ function takeOut(from: Which, ids: string[]): () => void {
     before = b.entries;
     b.entries = before.filter((e) => !ids.includes(e.id));
   });
+  checkPaper();
   return () => {
     change(from, (b) => { b.entries = putBack(b.entries, before, ids); });
     focusOn(ids[0] ?? "", "entries-title");
@@ -84,12 +86,14 @@ function focusOn(key: string, otherwise: string): void {
 
 // One turn: hear it, understand it, then do it or answer it
 
-type Turn =
+type Turn = { /** The bill to look at meanwhile. */ paper?: Paper | null } & (
   | { at: "idle" | "listening" }
   | { at: "thinking"; heard: string | null }
   | ({ at: "done"; heard: string; question: string | null } & Did)
   | { at: "answered"; heard: string; text: string; language: Language; verdict: Verdict | null }
-  | { at: "message"; text: string };
+  | { at: "reading"; photo: HTMLCanvasElement }
+  | { at: "bill"; paper: Paper; heard: string | null; question: string | null; also: string | null; did: Did | null; /** The bill itself is in the book now, or was changed there. */ wrote: boolean }
+  | { at: "message"; text: string });
 
 let turn: Turn = { at: "idle" };
 /** The last few turns, so "no, it was 800" and "when, then?" make sense. A new visit starts a new talk. */
@@ -117,7 +121,9 @@ const speaker = new Speaker((playing) => {
 
 /** What a sentence did to the book, one line for each thing. */
 interface Did {
-  lines: { title: string; more: string }[];
+  lines: { title: string; more: string; id?: string }[];
+  /** The entries it wrote or changed. */
+  ids: string[];
   logged: boolean;
   /** False when something has changed since then and so was left alone. null when the sentence did nothing. */
   undo: (() => boolean) | null;
@@ -161,6 +167,101 @@ async function post(path: string, body: BodyInit, cancel: AbortController, json 
   throw new Refused(error ?? "failed");
 }
 
+/** A bill read from a photo. What is said next may be about who had what on it. */
+interface Paper extends Kept {
+  into: Which;
+  at: number;
+  /** Its entry, once it is in the book, and the bill as that entry keeps it. */
+  id: string | null;
+  kept: Kept | null;
+  /** The made-up bill, which comes with a sentence to try. */
+  example: boolean;
+}
+let paper: Paper | null = null;
+
+/** The bill that a sentence for this book can be about. */
+function paperFor(into: Which): Paper | null {
+  // As long as it is on the screen, people talk about it.
+  if (!paper || paper.into !== into || (turn.paper !== paper && Date.now() - paper.at > 600_000)) return null;
+  if (!paper.id) return paper;
+  // Deleted, or shared in another way by hand, so the split no longer tells what the book says.
+  const kept = books[into].entries.find((e) => e.id === paper!.id)?.paper;
+  if (!kept || kept.edited) return null;
+  return kept === paper.kept ? paper : Object.assign(paper, kept, { kept });
+}
+/** The bill that an older entry came from. */
+function paperOf(into: Which, id: string | null): Paper | null {
+  const kept = books[into].entries.find((e) => e.id === id)?.paper;
+  return kept ? { ...kept, kept, into, id, at: Date.now(), example: false } : null;
+}
+/** After a change by hand the bill on the screen follows its entry, or leaves when the two no longer agree. */
+function checkPaper(): void {
+  if (!paper?.id) return;
+  const shown = turn.paper === paper && turn.at === "bill";
+  const now = paperFor(paper.into);
+  if (!now) paper = null;
+  if (shown) show(now ? { at: "bill", paper: now, heard: null, question: null, also: null, did: null, wrote: false } : { at: "idle" });
+}
+
+/** Smaller, upright, and without the place and time a phone writes into its photos. */
+async function shrink(photo: Blob): Promise<HTMLCanvasElement> {
+  const full = await createImageBitmap(photo);
+  const scale = Math.min(1, 2000 / Math.max(full.width, full.height));
+  const small = h("canvas", { width: Math.round(full.width * scale), height: Math.round(full.height * scale), className: "photo", role: "img", ariaLabel: "The photo" });
+  small.getContext("2d")!.drawImage(full, 0, 0, small.width, small.height);
+  full.close();
+  return small;
+}
+
+async function readBill(getPhoto: () => Promise<Blob>, example = false): Promise<void> {
+  leaveTurn();
+  const mine: Asked = { into: which, cancel: new AbortController() };
+  current = mine;
+  const onScreen = () => mine === current;
+  show({ at: "thinking", heard: null });
+  try {
+    const photo = await shrink(await getPhoto());
+    if (!onScreen()) return;
+    show({ at: "reading", photo });
+    const form = new FormData();
+    form.set("today", today());
+    const file = await new Promise<Blob | null>((done) => photo.toBlob(done, "image/jpeg", 0.85));
+    if (!file) throw new DOMException("The photo is empty", "InvalidStateError");
+    form.set("photo", file, "bill.jpg");
+    const { bill, why } = (await (await post("/api/bill", form, mine.cancel)).json()) as { bill: Bill | null; why?: string };
+    if (!onScreen()) return;
+    if (!bill) {
+      return show({ at: "message", text: why === "not rupees" ? "This bill isn't in rupees, and Mudra only counts rupees." : "I can't see a bill in that photo. Try again from closer, in good light." });
+    }
+    paper = { bill, split: nobody(bill), into: mine.into, at: Date.now(), id: null, kept: null, example };
+    show({ at: "bill", paper, heard: null, question: stillOpen(bill, paper.split), also: null, did: null, wrote: false });
+  } catch (error) {
+    if (onScreen()) show({ at: "message", text: explain(error) });
+  }
+}
+
+/** Does to the book what was said about a bill, and shows both. */
+function settle(p: Paper, { heard, bill, split, question, done, also }: Shared, seen: boolean): Did | null {
+  const { bill: oldBill, split: oldSplit, id: oldId, kept: oldKept } = p;
+  Object.assign(p, { bill, split, at: Date.now() });
+  const acted = done && act(p.into, done, seen);
+  // The same sentence can write other things too, like "Auto 80, and the biryani was Amit's".
+  const now = JSON.stringify({ bill, split });
+  const entry = acted && books[p.into].entries.find((e) => acted.ids.includes(e.id) && JSON.stringify(e.paper) === now);
+  const wrote = !!entry || !!done?.removed.includes(oldId ?? "");
+  if (wrote) Object.assign(p, { id: entry?.id ?? null, kept: entry?.paper ?? null });
+  // Taking it back brings back the bill as it was before that sentence, too.
+  const did = acted && {
+    ...acted, undo: acted.undo && (() => {
+      const all = acted.undo!();
+      Object.assign(p, { bill: oldBill, split: oldSplit, id: oldId, kept: oldKept });
+      return all;
+    }),
+  };
+  if (seen) show({ at: "bill", paper: p, heard: heard || null, question, also, did, wrote });
+  return did;
+}
+
 function explain(error: unknown): string {
   if (error instanceof Silent) return "I didn't hear anything. Press the coin and try again.";
   if (error instanceof Refused) {
@@ -175,6 +276,7 @@ function explain(error: unknown): string {
     switch (error.name) {
       case "NotAllowedError": return "Your browser is blocking the microphone. Allow it for this page, or type below.";
       case "NotFoundError": return "I can't find a microphone. You can type below.";
+      case "InvalidStateError": case "EncodingError": return "This browser can't open that photo. Try a JPEG or PNG.";
       case "TimeoutError": return "That took too long. Try again.";
     }
   }
@@ -186,6 +288,7 @@ async function take(getWords: (mine: Asked) => Promise<Blob | string | null>): P
   const mine: Asked = { into: which, cancel: new AbortController() };
   current = mine;
   const onScreen = () => mine === current;
+  const table = turn.paper;
   /** What is waiting for a reply. If that fails out of sight, it has to be told. */
   let waiting: string | null = null;
   let typed = "";
@@ -193,19 +296,33 @@ async function take(getWords: (mine: Asked) => Promise<Blob | string | null>): P
     const words = await getWords(mine);
     if (typeof words === "string") typed = words;
     if (!onScreen() || !words) return;
-    show({ at: "thinking", heard: typeof words === "string" ? words : null });
+    show({ at: "thinking", heard: typeof words === "string" ? words : null, paper: table });
 
     waiting = typeof words === "string" ? quote(words) : "Your earlier sentence";
     const reply = await inTurn(async () => {
       mine.cancel.signal.throwIfAborted();
       const asked = books[mine.into];
+      const about = paperFor(mine.into);
       const form = new FormData();
-      form.set("meta", JSON.stringify({ today: today(), entries: asked.entries, settings: asked.settings, talk: mine.into === which ? recentTalk() : [] }));
+      // The latest bills come along, so "the biryani was mine" still makes sense tomorrow.
+      const bills = new Set(asked.entries.filter((e) => e.paper).slice(-10));
+      form.set("meta", JSON.stringify({
+        today: today(), entries: asked.entries.map((e) => (e.paper && !bills.has(e) ? { ...e, paper: undefined } : e)), settings: asked.settings, talk: mine.into === which ? recentTalk() : [],
+        bill: about && { bill: about.bill, split: about.split, id: about.id },
+      }));
       if (typeof words === "string") form.set("text", words);
       else form.set("audio", words, `speech.${{ "audio/mp4": "m4a", "audio/ogg": "ogg" }[words.type] ?? "webm"}`);
       const got = (await (await post("/api/listen", form, mine.cancel)).json()) as Reply;
       waiting = null;
-      if (got.type === "done") {
+      if (got.type === "bill") {
+        const meant = about && about.id === got.id ? about : paperOf(mine.into, got.id) ?? { bill: got.bill, split: got.split, into: mine.into, at: Date.now(), id: null, kept: null, example: false };
+        // A bill that still waits for who had what stays the one to go back to.
+        if (!about || about.id) paper = meant;
+        const did = settle(meant, got, onScreen());
+        const told = [...(did?.lines.map((l) => `${l.title}. ${l.more}`) ?? []), got.question, got.also].filter(Boolean).join(". ");
+        remember(mine.into, got.heard, `${did?.logged ? "Written in the book: " : ""}${told}`);
+        if (!onScreen()) snack(told, did?.undo ? () => { if (!did.undo?.()) snack(LEFT_ALONE); } : undefined);
+      } else if (got.type === "done") {
         const did = act(mine.into, got, onScreen());
         const told = [...did.lines.map((l) => `${l.title}. ${l.more}`), got.question].filter(Boolean).join(". ");
         remember(mine.into, got.heard, `${did.logged ? "Written in the book: " : ""}${told}`);
@@ -221,7 +338,7 @@ async function take(getWords: (mine: Asked) => Promise<Blob | string | null>): P
 
     if (reply.type === "nothing") {
       const text = explain(new Silent());
-      if (onScreen()) show({ at: "message", text });
+      if (onScreen()) show({ at: "message", text, paper: table });
       else snack(text);
     } else if (reply.type === "answer" && onScreen()) {
       show({ at: "answered", heard: reply.heard, text: reply.text, language: reply.language, verdict: reply.verdict });
@@ -237,7 +354,7 @@ async function take(getWords: (mine: Asked) => Promise<Blob | string | null>): P
     const why = explain(error);
     const cancelled = error instanceof DOMException && error.name === "AbortError";
     if (onScreen()) {
-      show({ at: "message", text: why });
+      show({ at: "message", text: why, paper: table });
       // So it can be sent again without typing it again.
       if (typed && !typedText.value) typedText.value = typed;
     }
@@ -255,6 +372,7 @@ function act(into: Which, r: Done, seen: boolean): Did {
   change(into, (b) => {
     before = b.entries;
     had = b.settings;
+    for (const e of before) if (next.has(e.id)) next.set(e.id, withPaper(e, next.get(e.id)!));
     b.entries = [...before.filter((e) => !r.removed.includes(e.id)).map((e) => next.get(e.id) ?? e), ...added];
     if (r.hand !== null) {
       opening = openingFor(r.hand, b.entries);
@@ -271,22 +389,22 @@ function act(into: Which, r: Done, seen: boolean): Did {
 
   const lines = [
     ...added.map((e) => ({
-      title: `${e.title} ${rupees(shownPaise(e))}`,
+      id: e.id, title: `${e.title} ${rupees(shownPaise(e))}`,
       more: [detail(e), e.day === today() ? null : dayTitle(e.day)].filter(Boolean).join(". ") || "In the book",
     })),
     ...was.map((old) => {
       const now = next.get(old.id)!;
       const moved = old.day !== now.day && `Moved from ${onDay(old.day)} to ${onDay(now.day)}`;
-      return { title: inWords(now), more: [inWords(old) !== inWords(now) && `It was ${inWords(old)}`, moved].filter(Boolean).join(". ") || `Now under ${categoryName(now.category)}` };
+      return { id: old.id, title: inWords(now), more: [inWords(old) !== inWords(now) && `It was ${inWords(old)}`, moved].filter(Boolean).join(". ") || (old.category === now.category ? "The amounts stay the same" : `Now under ${categoryName(now.category)}`) };
     }),
     ...gone.map((e) => ({ title: `Taken out: ${e.title}`, more: `${inWords(e)}, ${onDay(e.day)}` })),
     ...(r.hand !== null ? [{ title: `${rupees(r.hand * 100)} in hand`, more: "Mudra counts on from here" }] : []),
     ...(r.goal ? [goalLine(r.goal)] : []),
   ];
   const did = added.length + was.length + gone.length > 0 || r.hand !== null || r.goal !== null;
-  if (!did) return { lines: [{ title: "That entry is gone", more: "It isn't in the book any more" }], logged: false, undo: null };
+  if (!did) return { lines: [{ title: "That entry is gone", more: "It isn't in the book any more" }], ids: [], logged: false, undo: null };
   return {
-    lines, logged: added.length > 0,
+    lines, ids: [...added, ...was].map((e) => e.id), logged: added.length > 0,
     undo: () => {
       let all = true;
       const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b) || (all = false);
@@ -318,19 +436,22 @@ const onDay = (day: string) => (day >= addDays(today(), -1) && day <= today() ? 
 
 function press(): void {
   if (turn.at === "listening") return current?.recording?.finish();
-  if (turn.at === "thinking") {
+  if (turn.at === "thinking" || turn.at === "reading") {
     current?.cancel.abort();
     leaveTurn();
-    return show({ at: "idle" });
+    return turn.paper ? showAgain(turn.paper) : show({ at: "idle" });
   }
   leaveTurn();
   speaker.allow();
-  show({ at: "listening" });
+  show({ at: "listening", paper: turn.paper });
   void take((mine) => {
     mine.recording = record((level) => coin.style.setProperty("--level", level.toFixed(2)));
     return mine.recording.audio;
   });
 }
+
+/** Back to a bill that is still being split. */
+const showAgain = (p: Paper) => show({ at: "bill", paper: p, heard: null, question: stillOpen(p.bill, p.split) ?? (p.id ? null : "Who paid most of it?"), also: null, did: null, wrote: false });
 
 function say(text: string): void {
   leaveTurn();
@@ -348,6 +469,8 @@ const COIN = {
   idle: ["Speak", "Speak"],
   listening: ["Listening", "Listening. Press when you're done"],
   thinking: ["Thinking", "Thinking. Press to cancel"],
+  reading: ["Reading", "Reading the bill. Press to cancel"],
+  bill: ["Speak", "Speak"],
   done: ["Speak", "Speak"],
   answered: ["Speak", "Speak"],
   message: ["Speak", "Speak"],
@@ -356,12 +479,13 @@ const COIN = {
 function show(next: Turn): void {
   turn = next;
   const [label, name] = COIN[next.at];
-  coin.dataset.state = next.at;
+  coin.dataset.state = next.at === "reading" ? "thinking" : next.at;
   coin.setAttribute("aria-label", name);
   byId("coin-label").textContent = label;
   // The button that was pressed is about to go, so whoever uses a keyboard goes on from the result.
-  const inUse = document.activeElement?.closest("#stage, #samples") != null;
+  const inUse = document.activeElement?.closest("#stage, #samples, #snap") != null;
   byId("samples").hidden = next.at !== "idle";
+  byId("snap").hidden = next.at === "listening" || next.at === "thinking" || next.at === "reading" || next.at === "bill" || next.at === "answered";
   stage.replaceChildren(...stageFor(next));
   if (inUse) stage.focus({ preventScroll: true });
   renderVoice();
@@ -373,16 +497,24 @@ const glide = () => (matchMedia("(prefers-reduced-motion: reduce)").matches ? "i
 const heard = (text: string) => h("p", { className: "heard" }, `"${text}"`);
 
 function stageFor(t: Turn): HTMLElement[] {
+  // The bill stays in sight, because people read it while they say who had what.
+  return t.at === "bill" ? billStage(t) : [...wordsFor(t), ...(t.paper ? [sheet(t.paper)] : [])];
+}
+
+function wordsFor(t: Exclude<Turn, { at: "bill" }>): HTMLElement[] {
   switch (t.at) {
     case "idle":
       return [
         h("h1", {}, "Ask before you buy"),
         h("p", { className: "lead" }, "Say what you spent, lent or earned, in any of 11 languages. Mudra keeps the book, so it can tell you what you can afford."),
+        ...[backToBill()].filter((button) => button !== null),
       ];
     case "listening":
       return [h("p", { className: "big" }, "Go on, I'm listening"), h("p", { className: "lead" }, "It stops when you go quiet.")];
     case "thinking":
       return t.heard ? [heard(t.heard)] : [h("p", { className: "big" }, "One moment")];
+    case "reading":
+      return [t.photo, h("p", { className: "big" }, "Reading the bill")];
     case "done":
       return [
         heard(t.heard),
@@ -396,7 +528,7 @@ function stageFor(t: Turn): HTMLElement[] {
             forgetLast(t);
             show({ at: "idle" });
           },
-        }, "Undo"), tryAnother()),
+        }, "Undo"), backToBill(), tryAnother()),
       ];
     case "answered":
       return [
@@ -406,20 +538,109 @@ function stageFor(t: Turn): HTMLElement[] {
         h("p", { className: "after" }, ...(t.verdict && t.verdict.verdict !== "yes" ? sayNext(t.heard, "when") : []), h("button", {
           type: "button", className: "on-gold", id: "voice", hidden: true,
           onclick: () => { if (voicePlaying) speaker.stop(); else void speaker.again(); },
-        }), tryAnother()),
+        }), backToBill(), tryAnother()),
       ];
     case "message":
-      return [h("p", { className: "big" }, t.text), h("p", { className: "after" }, tryAnother())];
+      return [h("p", { className: "big" }, t.text), h("p", { className: "after" }, backToBill(), tryAnother())];
   }
 }
+
+function billStage({ paper: p, heard: said, question, also, did, wrote }: Extract<Turn, { at: "bill" }>): HTMLElement[] {
+  // When the user paid, everyone else owes their part. Else there is only one thing to know: what they owe.
+  const people = wrote && p.id && !p.split.payer ? portions(p.bill, p.split).filter((one) => one.paise > 0) : [];
+  const twin = said || wrote || p.id ? null : books[p.into].entries.find((e) => e.day === p.bill.day && e.amount === p.bill.total);
+  const friend = peopleIn(books[p.into]).find((one) => one.name !== UNNAMED)?.name ?? "Rahul";
+  const first = p.bill.lines.length > 1 && (p.bill.category === "food" || p.bill.category === "groceries") ? `"${p.bill.lines[0]!.name} was mine, ${friend} and I shared the rest"` : `"half is ${friend}'s"`;
+  const undo = did?.undo;
+  /** With several people, what each one pays is in the table below. */
+  const lineOf = (l: Did["lines"][number]) => (people.length > 1 && l.id === p.id
+    ? [`${p.bill.shop} ${rupees(toPaise(p.bill.total))}`, did!.logged ? dayTitle(p.bill.day) : l.more] : [l.title, l.more]);
+  return [
+    ...(said ? [heard(said)] : []),
+    ...(did?.lines ?? []).map(lineOf).map(([title, more]) => h("p", {}, h("span", { className: "big" }, title!), h("br"), more!)),
+    ...(question ? [h("p", { className: wrote ? "ask" : "big" }, question)] : []),
+    ...(also ? [h("p", { className: "ask" }, also)] : []),
+    ...(!said && !wrote && !p.id ? [h("p", { className: "lead" }, `Say it, like ${first}.`)] : []),
+    ...(twin ? [h("p", { className: "ask" }, `Your book already has ${twin.title} for ${rupees(toPaise(twin.amount))} on that day.`)] : []),
+    ...(people.length > 1 ? [h("table", { className: "working" },
+      h("caption", { className: "unseen" }, "What each one's part is"),
+      h("tbody", {}, ...people.map((one) => h("tr", {}, h("th", { scope: "row" }, one.name === ME ? "Your part" : one.name === UNNAMED ? "Your friends owe you" : `${one.name} owes you`), h("td", {}, rupees(one.paise))))))] : []),
+    // The bill is there to look things up, and it can be long. So the buttons come before it.
+    h("p", { className: "after" },
+      ...(p.example && !said ? [nextButton(SAMPLES[exampleLanguage()].next.bill, exampleLanguage(), NEXT_MEANING.bill)] : []),
+      undo ? h("button", {
+        type: "button", className: "on-gold",
+        onclick: () => {
+          const all = undo();
+          snack(all ? "Back as it was." : LEFT_ALONE);
+          forgetLast(did);
+          if (all) return showAgain(p);
+          paper = null;
+          show({ at: "idle" });
+        },
+      }, "Undo") : null,
+      p.id || wrote ? null : h("button", {
+        type: "button", className: "on-gold",
+        onclick: () => {
+          const split = allMine(p.bill);
+          const entry = entryFor(p.bill, split)!;
+          const done = settle(p, {
+            type: "bill", heard: "", id: null, bill: p.bill, split, question: null, also: null,
+            done: { type: "done", heard: "", added: [{ ...entry, paper: { bill: p.bill, split }, effect: effectOf(entry) }], changed: [], removed: [], hand: null, goal: null, question: null },
+          }, true);
+          if (done) remember(p.into, "All of this bill was mine", `Written in the book: ${done.lines.map((l) => `${l.title}. ${l.more}`).join(". ")}`);
+        },
+      }, "All mine"), wrote || p.id ? tryAnother() : h("button", {
+        type: "button", className: "on-gold",
+        onclick: () => {
+          paper = null;
+          leaveTurn();
+          show({ at: "idle" });
+        },
+      }, "Cancel")),
+    sheet(p, wrote),
+  ];
+}
+
+/** The bill as it was read, with who had what. named: its name is above it already. */
+function sheet({ bill, split, edited }: Paper, named = false): HTMLElement {
+  const more = extras(bill);
+  const begun = !edited && split.who.some((who) => who.length > 0);
+  const row = (name: string, paise: number, small: string | null = null, className = "") =>
+    h("tr", { className }, h("th", { scope: "row" }, name, small !== null && h("small", {}, small)), h("td", {}, rupees(paise)));
+  return h("div", { className: "sheet", tabIndex: 0, role: "region", ariaLabel: "The bill" },
+    h("table", {},
+      h("caption", { className: named ? "unseen" : "" }, h("strong", {}, bill.shop), h("br"), `${dayTitle(bill.day)}, under ${categoryName(bill.category)}`),
+      h("tbody", {},
+        ...bill.lines.map((l, i) => row(l.count > 1 ? `${l.name}\u00a0×\u00a0${l.count}` : l.name, toPaise(l.amount), begun ? whoText(split.who[i]!, l.count) : null)),
+        more !== 0 && row(!addsUp(bill) ? "Difference" : Math.abs(more) < 100 ? "Round off" : more > 0 ? "Tax and charges" : "Discount", more),
+        row("Paid", toPaise(bill.total), bill.lines.length || !begun ? null : whoText(split.who[0]!), "sum"))),
+    !addsUp(bill) && h("p", {}, "These lines don't add up to what was paid. If Mudra read something wrong, say what is right."));
+}
+
+/** "You 1, Rahul 3", or "Rahul 70%" */
+function whoText(who: Eater[], count = 1): string {
+  const pieces = (n: number | null) => (n === null ? "" : Number.isInteger(n) ? ` ${n}` : ` ${Math.round((n / count) * 100)}%`);
+  const friends = who.filter((e) => e.name === UNNAMED).length;
+  const names = who.filter((e) => e.name !== UNNAMED).map((e) => `${e.name === ME ? "You" : e.name === SOMEONE ? "someone else" : e.name}${pieces(e.pieces)}`);
+  return [...names, ...(friends ? [friends > 1 ? `${friends} friends` : who.length > 1 ? "a friend" : "Friends"] : [])].join(", ") || "Not said yet";
+}
+
+const nextButton = (text: string, language: Language, meaning: string) =>
+  h("button", { type: "button", className: "next", onclick: () => say(text) },
+    h("span", { lang: language }, text), language !== "en-IN" && h("small", {}, meaning));
 
 /** After an example, the sentence most people would say next. It shows that Mudra remembers. */
 function sayNext(said: string, what: "fix" | "when"): HTMLElement[] {
   const example = LANGUAGES.find((l) => SAMPLES[l].says[what === "fix" ? 0 : 1] === said);
   if (!example) return [];
-  const text = SAMPLES[example].next[what];
-  return [h("button", { type: "button", className: "next", onclick: () => say(text) },
-    h("span", { lang: example }, text), example !== "en-IN" && h("small", {}, NEXT_MEANING[what]))];
+  return [nextButton(SAMPLES[example].next[what], example, NEXT_MEANING[what])];
+}
+
+/** A bill that still waits for who had what, while something else is on the screen. */
+function backToBill(): HTMLElement | null {
+  const open = paperFor(which);
+  return open && !open.id ? h("button", { type: "button", className: "on-gold", onclick: () => { leaveTurn(); showAgain(open); } }, "Back to the bill") : null;
 }
 
 const tryAnother = () => h("button", {
@@ -739,8 +960,9 @@ function openEditor(entry: Line | null): void {
     change(name, (b) => {
       const at = b.entries.findIndex((x) => x.id === next.id);
       if (at < 0) b.entries.push(next);
-      else b.entries[at] = next;
+      else b.entries[at] = withPaper(b.entries[at], next);
     });
+    checkPaper();
     return next.id;
   },
     field("Rupees", amount), field("What for", title), field("Type", kind), people, field("Category", category), field("Day", day),
@@ -779,13 +1001,20 @@ const languagePick = byId<HTMLSelectElement>("sample-language");
 function renderSamples(): void {
   const picked = languagePick.value as Language | "mix";
   const from: Language[] = picked === "mix" ? ["mr-IN", "hi-IN", "en-IN"] : [picked, picked, picked];
-  byId("sample-list").replaceChildren(...from.map((language, i) => {
+  const list = from.map((language, i) => {
     const text = SAMPLES[language].says[i]!;
     return h("li", {}, h("button", { type: "button", onclick: () => say(text) },
       h("span", { lang: language }, text),
       language !== "en-IN" && h("small", {}, MEANING[i]!)));
-  }));
+  });
+  list.splice(2, 0, h("li", {}, h("button", { type: "button", className: "try-bill", onclick: () => void readBill(async () => (await fetch(EXAMPLE_BILL)).blob(), true) },
+    h("img", { src: EXAMPLE_BILL, alt: "", width: 48, height: 60 }),
+    h("span", {}, "A dinner bill", h("small", {}, "A made-up photo, to try who had what")))));
+  byId("sample-list").replaceChildren(...list);
 }
+const EXAMPLE_BILL = "/bill.jpg";
+/** The language of the sentence to try, when none was picked. */
+const exampleLanguage = () => (languagePick.value === "mix" ? "mr-IN" : (languagePick.value as Language));
 
 languagePick.append(h("option", { value: "mix" }, "A few languages"), ...LANGUAGES.map((l) => h("option", { value: l }, SAMPLES[l].name)));
 languagePick.value = LANGUAGES.find((l) => l !== "en-IN" && l.slice(0, 2) === navigator.language.slice(0, 2)) ?? "mix";
@@ -799,6 +1028,13 @@ byId("dock").onclick = () => {
   if (turn.at !== "listening" && turn.at !== "thinking") press();
 };
 languagePick.onchange = renderSamples;
+const photoPick = byId<HTMLInputElement>("photo");
+photoPick.onchange = () => {
+  const [photo] = photoPick.files ?? [];
+  // Emptied, so the same photo can be picked again.
+  if (photo) void readBill(async () => photo);
+  photoPick.value = "";
+};
 byId<HTMLSelectElement>("month").onchange = (e) => {
   shownMonth = (e.target as HTMLSelectElement).value;
   renderSpending();

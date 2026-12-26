@@ -1,5 +1,6 @@
 import { addDays, balances, canBuy, knowsMoney, month, pocket, type Entry, type Settings } from "../../server/src/ledger.ts";
 import { effect, toPaise, type Category, type Effect, type Kind } from "../../server/src/money.ts";
+import { follow } from "../../server/src/split.ts";
 
 export interface Line extends Entry {
   id: string;
@@ -27,8 +28,12 @@ export function shownPaise(e: Entry): number {
 
 export const line = (e: Entry): Line => ({
   id: crypto.randomUUID(), day: e.day, kind: e.kind, amount: e.amount, title: e.title, category: e.category,
-  people: e.people, heads: e.heads, my_share: e.my_share,
+  people: e.people, heads: e.heads, my_share: e.my_share, ...(e.paper && { paper: e.paper }),
 });
+
+/** An entry after a change. Its bill stays with it. */
+export const withPaper = (old: Line | undefined, now: Line): Line =>
+  (old?.paper && !now.paper ? { ...now, paper: follow(old.paper, now) } : now);
 
 /** ₹1,250, with paise only when there are some, and a real minus sign. */
 export function rupees(paise: number): string {
