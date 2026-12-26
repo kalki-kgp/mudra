@@ -1,4 +1,4 @@
-import { addDays, weekday } from "./ledger.ts";
+import { weekday } from "./ledger.ts";
 import { CATEGORIES, KINDS, type Category, type Heard, type Kind, type Person } from "./money.ts";
 import { chat } from "./sarvam.ts";
 
@@ -29,51 +29,73 @@ export async function orBackup<T>(ask: (engine: Engine) => Promise<T>): Promise<
   }
 }
 
-const nullable = (type: string) => ({ anyOf: [{ type }, { type: "null" }] });
+const nullable = (schema: object) => ({ anyOf: [schema, { type: "null" }] });
+const object = (properties: Record<string, object>) => ({
+  type: "object", additionalProperties: false, required: Object.keys(properties), properties,
+});
+const text = { type: "string" };
+const number = { type: "number" };
+const integer = { type: "integer" };
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
-const SCHEMA = {
-  type: "object",
-  additionalProperties: false,
-  required: ["intent", "entries"],
-  properties: {
-    intent: { type: "string", enum: ["log", "ask", "none"] },
-    entries: {
-      type: "array",
-      items: {
-        type: "object",
-        additionalProperties: false,
-        required: ["people", "kind", "amount", "title", "category", "heads", "my_share", "days_ago"],
-        properties: {
-          people: {
-            type: "array",
-            items: {
-              type: "object",
-              additionalProperties: false,
-              required: ["name", "share"],
-              properties: { name: { type: "string" }, share: nullable("number") },
-            },
-          },
-          kind: { type: "string", enum: KINDS },
-          amount: { type: "number" },
-          title: { type: "string" },
-          category: { type: "string", enum: CATEGORIES },
-          heads: nullable("integer"),
-          my_share: nullable("number"),
-          days_ago: { type: "integer" },
-        },
-      },
-    },
+/** The day as it was named. The model miscounts days, so code does the counting. */
+const DAY = object({
+  ago: nullable(integer), weekday: nullable({ type: "string", enum: WEEKDAYS }), date: nullable(integer), month: nullable(integer),
+});
+
+const SCHEMA = object({
+  intent: { type: "string", enum: ["log", "ask", "none"] },
+  entries: {
+    type: "array",
+    items: object({
+      people: { type: "array", items: object({ name: text, share: nullable(number) }) },
+      kind: { type: "string", enum: KINDS },
+      amount: number,
+      title: text,
+      category: { type: "string", enum: CATEGORIES },
+      heads: nullable(integer),
+      my_share: nullable(number),
+      day: DAY,
+    }),
   },
-};
+});
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-/** The model looks a day up here, because it miscounts them. */
-const calendar = (today: string) => Array.from({ length: 32 }, (_, ago) => {
-  const day = addDays(today, -ago);
-  return `${weekday(day)}, ${Number(day.slice(8))} ${MONTHS[Number(day.slice(5, 7)) - 1]}: days_ago ${ago}`;
-}).join("\n");
+const dated = (day: string) => `${weekday(day)}, ${Number(day.slice(8))} ${MONTHS[Number(day.slice(5, 7)) - 1]}`;
+/** Days from the named day until today, or null when no day was named. The future counts as today. */
+export function daysAgo(raw: unknown, today: string): number | null {
+  const d = (raw ?? {}) as Record<string, unknown>;
+  const [ago, date, month] = [asNumber(d.ago), asNumber(d.date), asNumber(d.month)];
+  const until = (day: string) => Math.max(0, Math.round((Date.parse(today) - Date.parse(day)) / 86_400_000));
+  const [y = 0, m = 0] = today.split("-").map(Number);
+  if (date && date <= 31) {
+    // The latest such date that is not still to come. The 31st skips the months without one.
+    for (let back = 0; back < 48; back++) {
+      const then: Date = new Date(Date.UTC(y, m - 1 - back, date));
+      const text = then.toISOString().slice(0, 10);
+      if (then.getUTCDate() === date && text <= today && (!month || then.getUTCMonth() + 1 === month)) return until(text);
+    }
+  }
+  const named = WEEKDAYS.indexOf(d.weekday as string);
+  if (named >= 0) {
+    const now = WEEKDAYS.indexOf(weekday(today));
+    // "Monday last week": weeks start on Monday.
+    if (ago === 7) return (now + 6) % 7 + 7 - (named + 6) % 7;
+    // "Saturday", said on a Saturday, is a week ago, but "today, Saturday" is not.
+    return (now - named + 7) % 7 || (ago === 0 ? 0 : 7);
+  }
+  if (ago !== null) return Math.min(MOST_DAYS_AGO, Math.round(ago));
+  // Only a month: its last day, or today when it is this one.
+  if (month && month <= 12) return month === m ? 0 : until(new Date(Date.UTC(month < m ? y : y - 1, month, 0)).toISOString().slice(0, 10));
+  return null;
+}
 
-const prompt = (today: string, known: string[]) => `You turn one spoken sentence into money entries. The speaker is Indian and mixes Marathi, Hindi, English and other Indian languages. Copy amounts as spoken. Never add, split or subtract: other code does that.
+const exactly = (raw: unknown, today: string) => {
+  const { ago, weekday: named, date } = (raw ?? {}) as Record<string, unknown>;
+  return named || asNumber(date) || (asNumber(ago) !== null && ago !== 7) ? daysAgo(raw, today) : null;
+};
+
+const prompt = (today: string, known: string[]) => `You turn one spoken sentence into money entries. Today is ${dated(today)}. The speaker is Indian and mixes Marathi, Hindi, English and other Indian languages. Copy amounts as spoken. Never add, split or subtract: other code does that.
 
 intent
 - "log": the speaker reports money that already moved, or states a debt that is still open.
@@ -99,8 +121,11 @@ One entry per payment. Fields:
 - category: the best fit.
 - heads: how many people share the bill including me, only if a number was said ("we were four", "चौघांत", "तीन लोगों में"), else null.
 - my_share: my part in rupees if it was said. The whole amount if a bill someone else paid was only for me. 0 if I paid only for others and all of it comes back to me. Else null.
-- days_ago: today 0, काल / कल (past) 1, परवा / परसों (past) 2. For a weekday or a date, find its line here and copy days_ago from it. A weekday means the latest one before today, also with "last".
-${calendar(today)}
+- day: the day it happened, only as they named it. Never count days yourself.
+  ago: days before today for "today" 0, "yesterday", "काल", "कल" 1, "परवा", "परसों" 2, "5 days ago" 5, "last week" 7.
+  weekday: "on Monday", "सोमवारी", "last Friday".
+  date: the day of the month, 12 for "12 तारखेला" or "on the 12th". month: 1 to 12 if they named the month.
+  What they didn't say is null, and all of it is null when they named no day. A day said once counts for every payment in the sentence: in "Milk 60, bread 40 yesterday" both have ago 1.
 ${known.length ? `\nPeople already in the book: ${known.join(", ")}. Use the same spelling when it is the same person.` : ""}`;
 
 /** Ten years. A slip of the model must not leave the calendar. */
@@ -110,7 +135,7 @@ const asNumber = (v: unknown): number | null =>
   typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
 
 /** The reply crosses a trust boundary, so every field is checked again. */
-export function clean(raw: unknown): Understood {
+export function clean(raw: unknown, today?: string): Understood {
   const r = (raw ?? {}) as { intent?: unknown; entries?: unknown };
   const entries: Heard[] = [];
   for (const item of Array.isArray(r.entries) ? r.entries : []) {
@@ -133,7 +158,7 @@ export function clean(raw: unknown): Understood {
       people,
       heads: heads && heads >= 2 ? Math.round(heads) : null,
       my_share: asNumber(e.my_share),
-      days_ago: isOpen ? 0 : Math.min(MOST_DAYS_AGO, Math.round(asNumber(e.days_ago) ?? 0)),
+      days_ago: isOpen || !today ? 0 : daysAgo(e.day, today) ?? 0,
     });
   }
   if (r.intent === "ask") return { intent: "ask", entries: [] };
@@ -152,5 +177,5 @@ export async function understand(
     ],
     response_format: { type: "json_schema", json_schema: { name: "money", strict: true, schema: SCHEMA } },
   });
-  return clean(JSON.parse(reply.content ?? "null"));
+  return clean(JSON.parse(reply.content ?? "null"), today);
 }
