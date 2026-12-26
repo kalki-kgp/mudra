@@ -245,6 +245,20 @@ export async function listen(key: string, r: Request): Promise<Reply> {
   return { ...done, question: doubts.map((d) => d.ask).join(" ") || null };
 }
 
+const MAX_PHOTO = 6_000_000;
+
+/** A JPEG or PNG. A PDF could have a hundred pages, and each one costs credits. */
+export async function readPhoto(form: FormData): Promise<{ photo: Blob; today: string }> {
+  const [photo, today] = [form.get("photo"), form.get("today")];
+  if (!(photo instanceof File) || !photo.size) throw new BadRequest("the photo is missing");
+  if (photo.size > MAX_PHOTO) throw new BadRequest("the photo is too big");
+  if (!isDay(today)) throw new BadRequest("today is missing");
+  const start = [...new Uint8Array(await photo.slice(0, 4).arrayBuffer())].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const type = start.startsWith("ffd8ff") ? "image/jpeg" : start === "89504e47" ? "image/png" : null;
+  if (!type) throw new BadRequest("not a JPEG or PNG");
+  return { photo: new Blob([photo], { type }), today };
+}
+
 export const SPEAKERS: Record<Language, string> = {
   "mr-IN": "ishita_mr_conversational", "hi-IN": "ishita_enhi_companion", "en-IN": "simran_enhi_companion",
   "te-IN": "sravani_te_companion", "ta-IN": "nila_ta_customer", "kn-IN": "chaitra_kn_conversation",

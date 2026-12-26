@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type Entry } from "../src/ledger.ts";
-import { BadRequest, isAnother, paidInFull, readRequest } from "../src/listen.ts";
+import { BadRequest, isAnother, paidInFull, readPhoto, readRequest } from "../src/listen.ts";
 import { type Heard } from "../src/money.ts";
 
 const form = (meta: object) => {
@@ -59,6 +59,21 @@ test("another person or another day makes it another payment", () => {
     isAnother({ ...entry, amount: 900, days_ago: on ?? 0, on, people: names.map((name) => ({ name, share: null })) }, entry, "2026-12-26");
   assert.deepEqual([said(null), said(1), said(null, "rahul"), said(null, "Rahul", "Neha")], [false, false, false, false]);
   assert.deepEqual([said(0), said(null, "Neha"), said(1, "Neha")], [true, true, true]);
+});
+
+test("only a JPEG or PNG is read", async () => {
+  const send = (bytes: number[], today: string | null = "2026-12-26") => {
+    const f = new FormData();
+    f.set("photo", new File([new Uint8Array(bytes)], "bill.jpg", { type: "image/jpeg" }));
+    if (today) f.set("today", today);
+    return readPhoto(f);
+  };
+  assert.equal((await send([0xff, 0xd8, 0xff, 0xe0, 1])).photo.type, "image/jpeg");
+  assert.equal((await send([0x89, 0x50, 0x4e, 0x47, 1])).photo.type, "image/png", "whatever the page called it");
+  await assert.rejects(send([0x25, 0x50, 0x44, 0x46, 1]), BadRequest, "a PDF");
+  await assert.rejects(send([]), BadRequest);
+  await assert.rejects(send([0xff, 0xd8, 0xff], null), BadRequest);
+  await assert.rejects(readPhoto(new FormData()), BadRequest);
 });
 
 const back = (title: string, kind = "got_back", name = "Rahul") => ({ kind, amount: 0, title, category: "other", days_ago: 0, people: [{ name, share: null }], heads: null, my_share: null }) as Heard;

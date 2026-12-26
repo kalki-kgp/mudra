@@ -1,5 +1,6 @@
+import { readBill } from "./bill.ts";
 import { price } from "./budget.ts";
-import { BadRequest, listen, readRequest, readSpeech, say } from "./listen.ts";
+import { BadRequest, listen, readPhoto, readRequest, readSpeech, say } from "./listen.ts";
 import { charge, type MeterEnv } from "./meter.ts";
 import { SarvamError } from "./sarvam.ts";
 
@@ -26,6 +27,13 @@ export default {
         const said = await readRequest(await request.formData());
         const no = await charge(env, ip, price.words + (said.audio ? price.speech(said.audio.size) : 0));
         return no ? fail(429, no) : Response.json(await listen(env.SARVAM_API_KEY, said));
+      }
+      if (pathname === "/api/bill") {
+        const { photo, today } = await readPhoto(await request.formData());
+        const no = await charge(env, ip, price.photo);
+        if (no) return fail(429, no);
+        const read = await readBill(env.SARVAM_API_KEY, photo, today);
+        return Response.json(typeof read === "string" ? { bill: null, why: read } : { bill: read });
       }
       if (pathname === "/api/say") {
         const speech = readSpeech(await request.json());

@@ -8,9 +8,10 @@ export class SarvamError extends Error {
   }
 }
 
-async function call(key: string, path: string, body: BodyInit, json: boolean): Promise<unknown> {
+/** Without a body it only asks. */
+async function call(key: string, path: string, body?: BodyInit, json = false): Promise<unknown> {
   const res = await fetch(BASE + path, {
-    method: "POST",
+    method: body ? "POST" : "GET",
     headers: { "api-subscription-key": key, ...(json ? { "Content-Type": "application/json" } : {}) },
     body,
     signal: AbortSignal.timeout(25_000),
@@ -30,7 +31,7 @@ export async function transcribe(key: string, audio: Blob, name: string): Promis
   form.set("model", "saaras:v4");
   form.set("mode", "codemix");
   form.set("file", audio, name);
-  const r = (await call(key, "/speech-to-text", form, false)) as {
+  const r = (await call(key, "/speech-to-text", form)) as {
     transcript?: string;
     language_code?: string | null;
   };
@@ -48,9 +49,14 @@ export interface Message {
   tool_calls?: ToolCall[];
   tool_call_id?: string;
 }
+/** A question about a photo, for the models that can see. */
+export interface Shown {
+  role: "user";
+  content: ({ type: "text"; text: string } | { type: "image_url"; image_url: { url: string } })[];
+}
 export interface ChatOptions {
   model: string;
-  messages: Message[];
+  messages: (Message | Shown)[];
   max_tokens: number;
   reasoning_effort?: string | null;
   response_format?: unknown;
@@ -79,4 +85,26 @@ export async function speak(key: string, text: string, language: string, speaker
   const audio = r.audios?.[0];
   if (!audio) throw new SarvamError(502, "no audio");
   return audio;
+}
+
+const pause = (ms: number) => new Promise((go) => setTimeout(go, ms));
+/** Most photos take 3 to 5 seconds. */
+const LONGEST_READ = 18_000;
+
+/** Document AI: finds the fields of a schema on a photo of one page. */
+export async function extract(key: string, photo: Blob, schema: object): Promise<unknown> {
+  const form = new FormData();
+  form.set("file", photo, photo.type === "image/png" ? "page.png" : "page.jpg");
+  form.set("schema", JSON.stringify(schema));
+  const { job_id } = (await call(key, "/doc-ai/v1/job/extract", form)) as { job_id?: string };
+  if (!job_id) throw new SarvamError(502, "no job");
+  const job = `/doc-ai/v1/job/${encodeURIComponent(job_id)}`;
+  const end = Date.now() + LONGEST_READ;
+  for (let wait = 1_800; Date.now() + wait < end; wait = 700) {
+    await pause(wait);
+    const { status } = (await call(key, `${job}/status`)) as { status?: string };
+    if (status === "completed" || status === "partially_completed") return ((await call(key, `${job}/results`)) as { result?: unknown }).result;
+    if (status === "failed" || status === "rejected") throw new SarvamError(502, `the photo was ${status}`);
+  }
+  throw new SarvamError(504, "reading the photo took too long");
 }
