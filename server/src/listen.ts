@@ -137,9 +137,10 @@ export async function listen(key: string, r: Request): Promise<Reply> {
   const { entries, today, talk } = r;
   const recent = entries.slice(-RECENT).reverse();
   const people = [...new Set(entries.flatMap((e) => e.people.map((p) => p.name)))].slice(-100);
+  const debts = balances(entries);
   const older = [...new Set(entries.slice(0, -RECENT).map((e) => e.title))].slice(-60);
   const hear = (said: string, before: Turn[]) =>
-    orBackup((engine) => understand(key, said, { today, people, recent, older, talk: before }, engine));
+    orBackup((engine) => understand(key, said, { today, people, debts, recent, older, talk: before }, engine));
   const got = await hear(heard, talk);
   const tell = async (situation?: string): Promise<Reply> =>
     ({ type: "answer", heard, ...(await answer(key, heard, r, situation)) });
@@ -184,7 +185,7 @@ export async function listen(key: string, r: Request): Promise<Reply> {
     const fresh = got.again.filter((e) => others.has(e) || (!found.length && !remove.length && !gone && !month && !titles.has(e.title.toLowerCase())));
     if (fresh.length) {
       // With the book in view, "dinner was 250 today" borrows Rahul from yesterday's dinner. So it is heard again without it.
-      const alone = await orBackup((engine) => understand(key, heard, { today, people, recent: [], older: [], talk: [] }, engine));
+      const alone = await orBackup((engine) => understand(key, heard, { today, people, debts, recent: [], older: [], talk: [] }, engine));
       const said = [...alone.entries, ...alone.again];
       for (const e of fresh) {
         const at = said.findIndex((one) => one.amount === e.amount);
@@ -202,12 +203,11 @@ export async function listen(key: string, r: Request): Promise<Reply> {
     }
   }
 
-  const owed = balances(entries);
   const unsaid: string[] = [];
   // "No, it was 900, and remove the tea" needs no price for the tea.
   const settled = new Set([...done.changed, ...entries.filter((e) => e.id && done.removed.includes(e.id))].map((e) => e.title.toLowerCase()));
   for (const e of got.missing.filter((e) => !settled.has(e.title.toLowerCase()))) {
-    const full = paidInFull(e, owed);
+    const full = paidInFull(e, debts);
     if (full) got.entries.push(full);
     else unsaid.push(e.title);
   }

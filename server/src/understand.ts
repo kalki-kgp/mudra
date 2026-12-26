@@ -40,6 +40,8 @@ export type Again = Heard & { on: number | null };
 export interface Context {
   today: string;
   people: string[];
+  /** Who owes whom: more than 0 owes the speaker. */
+  debts?: Map<string, number>;
   /** Newest first. */
   recent: Entry[];
   /** What else is in the book, by title. */
@@ -181,7 +183,10 @@ export const before = (talk: Turn[]) =>
 const latest = (recent: Entry[]) => recent.map((e) =>
   `${e.title}${e.people.length ? ` with ${e.people.slice(0, 5).map((p) => p.name).join(", ")}` : ""}, ${dated(e.day)}`).join("\n");
 
-const prompt = ({ today, people, recent, older, talk }: Context) => `You turn one spoken sentence into changes to the speaker's money book. Today is ${dated(today)}. The speaker is Indian and mixes Marathi, Hindi, English and other Indian languages. Copy amounts as spoken. Never add, split or subtract: other code does that.
+/** "Priya gave me 100" pays her debt back when she has one. Only the book knows that. */
+const owing = (name: string, paise = 0) => (paise > 0 ? `${name} (owes the speaker)` : paise < 0 ? `${name} (the speaker owes them)` : name);
+
+const prompt = ({ today, people, debts, recent, older, talk }: Context) => `You turn one spoken sentence into changes to the speaker's money book. Today is ${dated(today)}. The speaker is Indian and mixes Marathi, Hindi, English and other Indian languages. Copy amounts as spoken. Never add, split or subtract: other code does that.
 
 correcting_word: the word or short phrase in this very sentence, copied exactly, that shows it is about something already in the book: "no", "not", "actually", "was", "wasn't", "too", "change", "delete", "instead", "equally", "call", "rename", "under", "में डालो", "मध्ये टाक", "नाही", "नको", "होता", "होते", "नहीं", "था", "थी", "thi", "tha", "हटा दो", "make it", "कर दो", "करा", "இல்ல", "না", "ছিল". If there are several, the one that says no. Look only in the sentence of the user, never in what was said before. null if it has no such word: "Auto 90", "auto ke 90 diye", "चाय 15 की ली" and "Dinner 700" are new payments, even right after an auto or a dinner, because people take many autos and eat many meals. Also null when the sentence tells of a payment with its amount and where to put it: "petrol 500, put it under transport", "put 500 under food" are "log".
 
@@ -208,7 +213,7 @@ entries: one for every payment in the sentence, whatever the intent, also when t
 ${FIELDS}
 - amount_words: the words of this sentence that say the amount, copied exactly, like "90", "नव्वद रुपये" or "डेढ़ सौ". null if it wasn't said.
 For amount: if this sentence doesn't say it, take the price just talked about. 0 if nobody said it. Never guess one.
-${people.length ? `\nPeople already in the book: ${people.join(", ")}. Use the same spelling when it is the same person.` : ""}${recent.length ? `\n\nLatest in the book, newest first:\n${latest(recent)}` : ""}${older.length ? `\nEarlier in the book: ${older.join(", ")}` : ""}${before(talk)}`;
+${people.length ? `\nPeople already in the book: ${people.map((name) => owing(name, debts?.get(name))).join(", ")}. Use the same spelling when it is the same person.${debts?.size ? ' Money given by somebody who owes the speaker is "got_back", money given to somebody the speaker owes is "paid_back", and money given to somebody who owes the speaker is "lent", unless they say what else it is for, like a gift, a loan or a salary.' : ""}` : ""}${recent.length ? `\n\nLatest in the book, newest first:\n${latest(recent)}` : ""}${older.length ? `\nEarlier in the book: ${older.join(", ")}` : ""}${before(talk)}`;
 
 /** Ten years. A slip of the model must not leave the calendar. */
 const MOST_DAYS_AGO = 3650;
