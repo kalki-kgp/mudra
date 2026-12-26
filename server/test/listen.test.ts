@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { numbered } from "../src/correct.ts";
 import { type Entry } from "../src/ledger.ts";
-import { BadRequest, isAnother, paidInFull, readPhoto, readRequest, sharing } from "../src/listen.ts";
+import { BadRequest, copiedFrom, isAnother, paidInFull, readPhoto, readRequest, sharing } from "../src/listen.ts";
 import { type Heard } from "../src/money.ts";
-import { allMine, nobody, type Bill, type Split } from "../src/split.ts";
+import { allMine, entryFor, nobody, type Bill, type Split } from "../src/split.ts";
 
 const form = (meta: object) => {
   const f = new FormData();
@@ -135,4 +135,19 @@ test("'his share of the dinner' is only that dinner, and 'he paid me back' is ev
   assert.equal(amount("Movie share", [...book, { ...shared("Rahul repayment", 2000, "2026-12-25"), kind: "got_back" }]), 350, "never more than he still owes");
   assert.equal(amount("Movie share", book, "paid_back"), null, "I owe him nothing");
   assert.equal(amount("Movie share", [shared("Movie", 600, "2026-12-20", "they_paid")], "paid_back"), 300);
+});
+
+test("a payment without an amount doesn't copy a bill that is in the book", () => {
+  const split: Split = { ...allMine(lunch), who: lunch.lines.map(() => [{ name: "me", pieces: null }, { name: "Priya", pieces: null }]) };
+  const entry = { ...entryFor(lunch, split)!, day: lunch.day, id: "b1", paper: { bill: lunch, split } } as Entry;
+  const bills = [{ bill: lunch, split, id: "b1" }];
+  const heard = (amount: number, kind = "they_paid") => [{ ...shared("Lunch", amount, lunch.day, kind), id: undefined }] as Entry[];
+  const meant = (said: string, added: Entry[]) => copiedFrom(added, said, bills, [entry])?.id ?? null;
+  assert.equal(meant("Priya paid for yesterday's lunch", heard(210)), "b1");
+  assert.equal(meant("Priya paid for yesterday's lunch", heard(105)), "b1", "only my part of it was copied");
+  assert.equal(meant("Priya paid 210 for lunch", heard(210)), null, "they said the amount");
+  assert.equal(meant("प्रियाने २१० दिले", heard(210)), null);
+  assert.equal(meant("lunch was forty", heard(40)), null);
+  assert.equal(meant("Priya gave me her share", heard(105, "got_back")), null, "a repayment is no purchase");
+  assert.equal(meant("Priya paid for both", [...heard(210), ...heard(210)]), null);
 });

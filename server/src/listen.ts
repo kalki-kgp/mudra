@@ -8,7 +8,7 @@ import { readSplit, whoHad, type Read } from "./share.ts";
 import { sort, type Known } from "./sort.ts";
 import { entryFor, follow, stillOpen, type Bill, type Paper, type Split } from "./split.ts";
 import { TAKEN_BACK, type Turn } from "./talk.ts";
-import { bare, cleanEntry, orBackup, understand, type Again, type Understood } from "./understand.ts";
+import { bare, cleanEntry, digits, orBackup, understand, type Again, type Understood } from "./understand.ts";
 
 export interface Request {
   audio: File | null;
@@ -142,6 +142,19 @@ export function paidInFull(e: Heard, entries: Entry[]): Heard | null {
     return (one.kind === "split" || one.kind === "they_paid") && part * sign > 0 && words(one.title).some((w) => named.includes(w)) ? [part * sign] : [];
   });
   return { ...e, amount: Math.min(parts.at(-1) ?? Infinity, paise * sign) / 100 };
+}
+
+const BOUGHT: Entry["kind"][] = ["spent", "split", "they_paid"];
+
+/** "Priya paid for yesterday's dinner" has no amount. When the new payment got the one of a bill in the book, that bill is meant. */
+export function copiedFrom(added: Entry[], heard: string, bills: Known[], entries: Entry[]): Known | null {
+  const [e] = added;
+  if (!e || added.length > 1 || !BOUGHT.includes(e.kind) || /\d/.test(digits(heard))) return null;
+  return bills.find(({ id, bill }) => {
+    const entry = entries.find((one) => one.id === id);
+    const { spend, debts } = entry ? effect({ ...entry, days_ago: 0 }) : { spend: 0, debts: [] };
+    return id && [bill.total * 100, spend, ...debts.map((d) => Math.abs(d.paise))].some((paise) => paise > 0 && Math.round(paise) === Math.round(e.amount * 100));
+  }) ?? null;
 }
 
 const written = ({ days_ago, ...e }: Heard, today: string): Written => ({
@@ -376,6 +389,17 @@ async function write(key: string, r: Request, heard: string, understanding = hea
     else unsaid.push(e.title);
   }
   done.added.push(...got.entries.map((e) => written(e, today)));
+  const meant = done.changed.length || done.removed.length ? null : copiedFrom(done.added, heard, known(r), entries);
+  if (meant) {
+    const read = await whoHad(key, heard, meant.bill, meant.split, people, today, talk);
+    if (read) return sharing(heard, meant, meant.edited ? { ...read, ask: BY_HAND } : read);
+    // Nobody said that amount, so it isn't written down.
+    done.added = [];
+    doubts.push({
+      ask: `Is that the bill from ${meant.bill.shop}? Say its name, or how much it was.`,
+      tell: `They paid for something but didn't say how much. Ask them if they mean the bill from ${meant.bill.shop}, and to say its name or how much it was.`,
+    });
+  }
   if (unsaid.length) {
     doubts.push({
       ask: `How much was the ${unsaid.join(" and the ").toLowerCase()}?`,
