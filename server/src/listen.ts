@@ -4,7 +4,7 @@ import { addDays, balances, isDay, monthlyFor, type Aim, type Entry, type Settin
 import { corrected, effect, type Effect, type Fix, type Heard } from "./money.ts";
 import { speak, transcribe } from "./sarvam.ts";
 import { TAKEN_BACK, type Turn } from "./talk.ts";
-import { cleanEntry, orBackup, understand, type Again } from "./understand.ts";
+import { bare, cleanEntry, orBackup, understand, type Again } from "./understand.ts";
 
 export interface Request {
   audio: File | null;
@@ -90,12 +90,23 @@ function readAim(raw: unknown): Aim | null {
     ? { title: title.trim().slice(0, 60), amount: number(amount), by } : null;
 }
 
-/** "Rahul paid me back" without an amount means all of it. */
-function paidInFull(e: Heard, owed: Map<string, number>): Heard | null {
+/** Words that say nothing about which payment is meant. */
+const REPAYING = /^(?:the|and|for|from|his|her|share|part|half|money|paid|pay|payment|repayment|back|gave|given|returned|settled|loan|udhaar|all|full)$/;
+
+/** "Rahul paid me back" without an amount means all of it, and "his share of the dinner" only what he owes for that. */
+export function paidInFull(e: Heard, entries: Entry[]): Heard | null {
   const who = e.people[0]?.name.toLowerCase();
-  const paise = [...owed].find(([name]) => name.toLowerCase() === who)?.[1] ?? 0;
-  const open = e.kind === "got_back" ? paise : e.kind === "paid_back" ? -paise : 0;
-  return open > 0 ? { ...e, amount: open / 100 } : null;
+  const paise = [...balances(entries)].find(([name]) => name.toLowerCase() === who)?.[1] ?? 0;
+  const sign = e.kind === "got_back" ? 1 : e.kind === "paid_back" ? -1 : 0;
+  if (paise * sign <= 0) return null;
+  const words = (title: string) => bare(title).split(" ").filter((w) => w.length > 2 && !REPAYING.test(w) && !bare(who ?? "").split(" ").includes(w));
+  const named = words(e.title);
+  // Every payment has a kind of its own word, like "Dinner". The last one that he had a part in is meant.
+  const parts = entries.flatMap((one) => {
+    const part = effect({ ...one, days_ago: 0 }).debts.find((d) => d.name.toLowerCase() === who)?.paise ?? 0;
+    return (one.kind === "split" || one.kind === "they_paid") && part * sign > 0 && words(one.title).some((w) => named.includes(w)) ? [part * sign] : [];
+  });
+  return { ...e, amount: Math.min(parts.at(-1) ?? Infinity, paise * sign) / 100 };
 }
 
 const write = ({ days_ago, ...e }: Heard, today: string): Written => ({
@@ -207,7 +218,7 @@ export async function listen(key: string, r: Request): Promise<Reply> {
   // "No, it was 900, and remove the tea" needs no price for the tea.
   const settled = new Set([...done.changed, ...entries.filter((e) => e.id && done.removed.includes(e.id))].map((e) => e.title.toLowerCase()));
   for (const e of got.missing.filter((e) => !settled.has(e.title.toLowerCase()))) {
-    const full = paidInFull(e, debts);
+    const full = paidInFull(e, entries);
     if (full) got.entries.push(full);
     else unsaid.push(e.title);
   }

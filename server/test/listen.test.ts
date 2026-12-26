@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BadRequest, isAnother, readRequest } from "../src/listen.ts";
+import { type Entry } from "../src/ledger.ts";
+import { BadRequest, isAnother, paidInFull, readRequest } from "../src/listen.ts";
+import { type Heard } from "../src/money.ts";
 
 const form = (meta: object) => {
   const f = new FormData();
@@ -57,4 +59,18 @@ test("another person or another day makes it another payment", () => {
     isAnother({ ...entry, amount: 900, days_ago: on ?? 0, on, people: names.map((name) => ({ name, share: null })) }, entry, "2026-12-26");
   assert.deepEqual([said(null), said(1), said(null, "rahul"), said(null, "Rahul", "Neha")], [false, false, false, false]);
   assert.deepEqual([said(0), said(null, "Neha"), said(1, "Neha")], [true, true, true]);
+});
+
+const back = (title: string, kind = "got_back", name = "Rahul") => ({ kind, amount: 0, title, category: "other", days_ago: 0, people: [{ name, share: null }], heads: null, my_share: null }) as Heard;
+const shared = (title: string, amount: number, day: string, kind = "split") => ({ kind, amount, title, category: "food", day, id: title, people: [{ name: "Rahul", share: null }], heads: null, my_share: null }) as Entry;
+
+test("'his share of the dinner' is only that dinner, and 'he paid me back' is everything", () => {
+  const book = [shared("Movie", 1400, "2026-12-20"), shared("The Blue Door Kitchen", 3300, "2026-12-24")];
+  const amount = (title: string, entries = book, kind?: string) => paidInFull(back(title, kind), entries)?.amount ?? null;
+  assert.equal(amount("Blue Door share"), 1650);
+  assert.equal(amount("Movie share"), 700);
+  for (const all of ["Rahul repayment", "Repayment from Rahul", "Loan returned", "His share"]) assert.equal(amount(all), 2350, all);
+  assert.equal(amount("Movie share", [...book, { ...shared("Rahul repayment", 2000, "2026-12-25"), kind: "got_back" }]), 350, "never more than he still owes");
+  assert.equal(amount("Movie share", book, "paid_back"), null, "I owe him nothing");
+  assert.equal(amount("Movie share", [shared("Movie", 600, "2026-12-20", "they_paid")], "paid_back"), 300);
 });
