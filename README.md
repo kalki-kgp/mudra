@@ -66,6 +66,8 @@ SARVAM_API_KEY=your-key node evals/talk.ts        # 114 corrections, goals and f
 SARVAM_API_KEY=your-key node evals/languages.ts   # 11 languages, spoken
 ```
 
+Put `BACKUP=1` in front to grade the backup model.
+
 ## What is where
 
 | Folder | What |
