@@ -4,12 +4,17 @@ import { chat, type Message } from "./sarvam.ts";
 import { DEFAULT_ENGINE, orBackup, type Engine } from "./understand.ts";
 
 const LANGUAGES = {
-  "mr-IN": { name: "Marathi", letters: /\p{Script=Devanagari}/gu }, "hi-IN": { name: "Hindi", letters: /\p{Script=Devanagari}/gu },
-  "en-IN": { name: "English", letters: /\p{Script=Latin}/gu }, "te-IN": { name: "Telugu", letters: /\p{Script=Telugu}/gu },
-  "ta-IN": { name: "Tamil", letters: /\p{Script=Tamil}/gu }, "kn-IN": { name: "Kannada", letters: /\p{Script=Kannada}/gu },
-  "gu-IN": { name: "Gujarati", letters: /\p{Script=Gujarati}/gu }, "bn-IN": { name: "Bengali", letters: /\p{Script=Bengali}/gu },
-  "ml-IN": { name: "Malayalam", letters: /\p{Script=Malayalam}/gu }, "pa-IN": { name: "Punjabi", letters: /\p{Script=Gurmukhi}/gu },
-  "od-IN": { name: "Odia", letters: /\p{Script=Oriya}/gu },
+  "mr-IN": { name: "Marathi", script: "Devanagari", letters: /\p{Script=Devanagari}/gu },
+  "hi-IN": { name: "Hindi", script: "Devanagari", letters: /\p{Script=Devanagari}/gu },
+  "en-IN": { name: "English", script: "Latin", letters: /\p{Script=Latin}/gu },
+  "te-IN": { name: "Telugu", script: "Telugu", letters: /\p{Script=Telugu}/gu },
+  "ta-IN": { name: "Tamil", script: "Tamil", letters: /\p{Script=Tamil}/gu },
+  "kn-IN": { name: "Kannada", script: "Kannada", letters: /\p{Script=Kannada}/gu },
+  "gu-IN": { name: "Gujarati", script: "Gujarati", letters: /\p{Script=Gujarati}/gu },
+  "bn-IN": { name: "Bengali", script: "Bengali", letters: /\p{Script=Bengali}/gu },
+  "ml-IN": { name: "Malayalam", script: "Malayalam", letters: /\p{Script=Malayalam}/gu },
+  "pa-IN": { name: "Punjabi", script: "Gurmukhi", letters: /\p{Script=Gurmukhi}/gu },
+  "od-IN": { name: "Odia", script: "Odia", letters: /\p{Script=Oriya}/gu },
 } as const;
 export type Language = keyof typeof LANGUAGES;
 export const isLanguage = (v: unknown): v is Language => typeof v === "string" && v in LANGUAGES;
@@ -193,11 +198,11 @@ export async function answer(
 ): Promise<Answer> {
   const p = await plan(key, question, today, entries);
   const known = facts(p, entries, settings, today).join("\n");
-  const { name } = LANGUAGES[p.language];
+  const { name, script } = LANGUAGES[p.language];
   // Indian languages borrow English words freely. The other way round, English turns into Hinglish.
   const voice = p.language === "en-IN"
     ? "Reply in simple English. Every word must be English, with no Hindi words in Latin letters."
-    : `Reply in ${name}, in its own script, the way people speak at home, keeping common English words like "budget".`;
+    : `Reply in ${name}, written in ${script} letters even when they typed in Latin letters, the way people speak at home, keeping common English words like "budget".`;
   const messages: Message[] = [
     {
       role: "system",
@@ -213,6 +218,9 @@ ${known}`,
     },
     { role: "user", content: question },
   ];
+  const verdict = p.buy && knowsMoney(entries, settings) ? canBuy(entries, settings, today, p.buy) : null;
+  /** Right numbers in the wrong letters. Better than no answer. */
+  let spare = "";
   for (const engine of [writer, writer, DEFAULT_ENGINE]) {
     const write = (by: Engine) => chat(key, { ...by, max_tokens: 400, messages });
     const reply = await write(engine).catch((error: unknown) => {
@@ -222,14 +230,14 @@ ${known}`,
     const text = reply.content?.trim() ?? "";
     const wrong = invented(text, `${known}\n${question}`);
     const readable = inOwnScript(text, p.language);
-    if (readable && !wrong.length) {
-      return { text, language: p.language, verdict: p.buy && knowsMoney(entries, settings) ? canBuy(entries, settings, today, p.buy) : null };
-    }
+    if (readable && !wrong.length) return { text, language: p.language, verdict };
+    if (!wrong.length) spare = text;
     messages.push({ role: "assistant", content: text }, {
       role: "user",
       content: readable ? `${wrong.join(", ")} is not in the facts. Answer again using only numbers from the facts.`
-        : `Answer again in ${name}, in its own script.`,
+        : `Write that again in ${name}, in ${script} letters.`,
     });
   }
+  if (spare) return { text: spare, language: p.language, verdict };
   throw new Error("No answer matched the facts");
 }
