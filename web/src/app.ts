@@ -8,7 +8,7 @@ import {
   needsPerson, onPaceToKeep, partsProblem, peopleIn, pocket, rupees, saveMine, shownPaise, today, type Book, type Line,
 } from "./book.ts";
 import { byId, h } from "./dom.ts";
-import { MEANING, SAMPLES } from "./samples.ts";
+import { MEANING, NEXT_MEANING, SAMPLES } from "./samples.ts";
 import { record, Silent, Speaker, type Recording } from "./voice.ts";
 
 const LANGUAGES = Object.keys(SAMPLES) as Language[];
@@ -389,7 +389,7 @@ function stageFor(t: Turn): HTMLElement[] {
         h("ul", { className: "logged" }, ...t.lines.map((l) =>
           h("li", {}, h("span", { className: "big" }, l.title), h("span", {}, l.more)))),
         ...(t.question ? [h("p", { className: "ask" }, t.question)] : []),
-        h("p", { className: "after" }, t.undo !== null && h("button", {
+        h("p", { className: "after" }, ...(t.logged ? sayNext(t.heard, "fix") : []), t.undo !== null && h("button", {
           type: "button", className: "on-gold",
           onclick: () => {
             snack(t.undo?.() ? "Back as it was." : LEFT_ALONE);
@@ -403,7 +403,7 @@ function stageFor(t: Turn): HTMLElement[] {
         heard(t.heard),
         h("p", { className: "big answer", lang: t.language }, t.text),
         ...(t.verdict ? [working(t.verdict)] : []),
-        h("p", { className: "after" }, h("button", {
+        h("p", { className: "after" }, ...(t.verdict && t.verdict.verdict !== "yes" ? sayNext(t.heard, "when") : []), h("button", {
           type: "button", className: "on-gold", id: "voice", hidden: true,
           onclick: () => { if (voicePlaying) speaker.stop(); else void speaker.again(); },
         }), tryAnother()),
@@ -411,6 +411,15 @@ function stageFor(t: Turn): HTMLElement[] {
     case "message":
       return [h("p", { className: "big" }, t.text), h("p", { className: "after" }, tryAnother())];
   }
+}
+
+/** After an example, the sentence most people would say next. It shows that Mudra remembers. */
+function sayNext(said: string, what: "fix" | "when"): HTMLElement[] {
+  const example = LANGUAGES.find((l) => SAMPLES[l].says[what === "fix" ? 0 : 1] === said);
+  if (!example) return [];
+  const text = SAMPLES[example].next[what];
+  return [h("button", { type: "button", className: "next", onclick: () => say(text) },
+    h("span", { lang: example }, text), example !== "en-IN" && h("small", {}, NEXT_MEANING[what]))];
 }
 
 const tryAnother = () => h("button", {
