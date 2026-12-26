@@ -217,6 +217,14 @@ const LONGEST_TITLE = 80;
 const LONGEST_NAME = 40;
 const MOST_PEOPLE = 30;
 
+/** Any script's digits as 0 to 9. Unicode places ten of them in a row. */
+export const digits = (text: string) => text.normalize("NFKC").replace(/\p{Nd}/gu, (d) => {
+  const code = d.codePointAt(0)!;
+  let zero = code;
+  while (code - zero < 9 && /\p{Nd}/u.test(String.fromCodePoint(zero - 1))) zero--;
+  return String(code - zero);
+});
+
 export const asNumber = (v: unknown): number | null =>
   typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
 export const asText = (v: unknown, longest = LONGEST_TITLE): string | null =>
@@ -290,11 +298,20 @@ const LINK = /^(?:of|for|ka|ke|ki|cha|chi|che|का|के|की|चा|ची
 const AMOUNT = /(?<![\p{L}\p{M}])(?:\p{N}+|rs|rupees?|rupaye|taka|रुपये|रुपए|रुपया|টাকা|ரூபாய்|రూపాయలు|రూపాయి|ರೂಪಾಯಿ|രൂപ|રૂપિયા|ਰੁਪਏ|ଟଙ୍କା)(?![\p{L}\p{M}])/gu;
 
 /** The reply crosses a trust boundary, so every field is checked again. */
-export function clean(raw: unknown, today: string, said: string): Understood {
+export function clean(raw: unknown, today: string, said: string, talk: Turn[] = [], recent: Entry[] = []): Understood {
   const r = (raw ?? {}) as Record<string, unknown>;
   // Without a word like "no" or "was" in the sentence itself, "Auto 90" is a payment like any other,
   // also right after "Auto 80". The model sometimes takes the word from an earlier sentence, or makes it up.
-  const listed = (Array.isArray(r.entries) ? r.entries : []) as Record<string, unknown>[];
+  const numbers = (t: string) => new Set([...digits(t).replace(/(\d),(?=\d)/g, "$1").matchAll(/\d+(?:\.\d+)?/g)].map(Number));
+  const [now, before] = [numbers(said), numbers(talk.map((t) => `${t.said} ${t.reply}`).join(" "))];
+  // The price just talked about is fine. Half of it, or any other number that nobody said, is a guess.
+  const guessed = (e: Record<string, unknown>) => !asText(e.amount_words) && !now.size && !before.has(asNumber(e.amount) ?? 0);
+  // "Split the movie with Rahul" without a price: the movie is in the book already, and now it is shared. "Auto again" is a new one.
+  const shares = (e: Record<string, unknown>) => !asText(e.amount_words) && !now.size && asPeople(e.people).some((p) => recent.some((was) =>
+    was.amount === asNumber(e.amount) && bare(was.title) === bare(asText(e.title) ?? "") && !was.people.some((o) => o.name.toLowerCase() === p.name.toLowerCase())));
+  const listed = ((Array.isArray(r.entries) ? r.entries : []) as (Record<string, unknown> | null)[]).filter((e) => e !== null)
+    .map((e) => (guessed(e) ? { ...e, amount: 0 } : e));
+  const shared = listed.some(shares);
   const amounts = new Set(listed.flatMap((e) => bare(asText(e?.amount_words) ?? "").split(" ")).filter((w) => !WAS.test(w)));
   const wordsIn = (t: string) => bare(t).replace(AMOUNT, "").split(" ").filter((w) => w && !amounts.has(w));
   const spoken = wordsIn(said);
@@ -303,12 +320,12 @@ export function clean(raw: unknown, today: string, said: string): Understood {
   // The whole quote has to be there, or "was not" from "was 90, not 80".
   const quoted = ` ${bare(said)} `.includes(` ${quote.join(" ")} `) || signs.some((w) => WAS.test(w) && spoken.includes(w));
   // A bare "90" or "ninety" has no other words. It answers Mudra, so what was said before decides.
-  const corrected = spoken.length ? signs.length > 0 && quoted : r.intent === "fix";
+  const corrected = shared || (spoken.length ? signs.length > 0 && quoted : r.intent === "fix");
   const heard = (which: typeof listed) => which.flatMap((raw) => {
     const e = cleanEntry(raw, today);
     return e ? perPerson(e).map((one) => ({ ...one, on: exactly(raw.day, today) })) : [];
   });
-  const all = heard(listed.filter((e) => !(corrected && e?.corrects === true))).map(({ on: _, ...e }) => e);
+  const all = heard(listed.filter((e) => !(corrected && (e?.corrects === true || shares(e))))).map(({ on: _, ...e }) => e);
   const again = heard(listed.filter((e) => corrected && e?.corrects === true));
   const onlyWas = signs.length > 0 && signs.every((w) => WAS.test(w));
   const s = (r.settings ?? {}) as Record<string, unknown>;
@@ -319,7 +336,7 @@ export function clean(raw: unknown, today: string, said: string): Understood {
   const corrects = intent === "fix" || intent === "remove";
   const got: Understood = {
     intent, again: intent !== "remove" && onlyWas ? again.filter((e) => e.amount > 0) : [],
-    corrects: corrects || again.some((e) => e.amount > 0),
+    corrects: corrects || shared || again.some((e) => e.amount > 0),
     entries: all.filter((e) => e.amount > 0),
     missing: all.filter((e) => e.amount === 0),
     because: listed.some((e) => e?.my_money === false) ? "not_mine" : listed.some((e) => e?.still_to_come === true) ? "not_yet" : null,
@@ -346,5 +363,5 @@ export async function understand(
     ],
     response_format: { type: "json_schema", json_schema: { name: "money", strict: true, schema: SCHEMA } },
   });
-  return clean(JSON.parse(reply.content ?? "null"), context.today, said);
+  return clean(JSON.parse(reply.content ?? "null"), context.today, said, context.talk, context.recent);
 }

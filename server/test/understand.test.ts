@@ -2,7 +2,29 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { clean as check, cleanEntry, daysAgo } from "../src/understand.ts";
 
-const clean = (raw: unknown, said = "") => check(raw, "2026-12-26", said);
+/** A reply as the model gives it, with the words that say each amount. */
+const clean = (raw: { entries?: object[] } & Record<string, unknown>, said = "") =>
+  check({ ...raw, entries: raw.entries?.map((e) => ({ amount_words: "said", ...e })) }, "2026-12-26", said);
+
+test("sharing what is in the book already changes that entry", () => {
+  const movie = { ...entry, title: "Movie", amount: 600, day: "2026-12-26", heads: null, my_share: null } as never;
+  const talk = [{ said: "Movie 600", reply: "Written in the book: Movie ₹600" }];
+  const say = (people: object[], said: string) => check({ intent: "log", entries: [{ ...entry, title: "Movie", kind: people.length ? "split" : "spent", amount: 600, amount_words: null, people }] }, "2026-12-26", said, talk, [movie]);
+  const shared = say([{ name: "Rahul", share: null }], "split the movie with Rahul");
+  assert.deepEqual([shared.corrects, shared.entries.length], [true, 0]);
+  const again = say([], "movie again");
+  assert.deepEqual([again.corrects, again.entries.length], [false, 1], "a second one at the same price");
+});
+
+test("an amount that nobody said is asked for", () => {
+  const reply = (amount: number, amount_words: string | null = null) => ({ intent: "log", entries: [{ ...entry, amount, amount_words }] });
+  const talk = [{ said: "Rahul paid 800 and I paid the rest", reply: "Written in the book: Dinner ₹1,281" }];
+  const got = check(reply(400), "2026-12-26", "Rahul paid", talk);
+  assert.deepEqual([got.entries, got.missing.map((e) => e.title)], [[], ["Dinner"]], "half of 800 is a guess");
+  assert.equal(check(reply(1281), "2026-12-26", "I paid for it", talk).entries[0]!.amount, 1281, "the price just talked about");
+  assert.equal(check(reply(50, "पन्नास"), "2026-12-26", "चहा पन्नास").entries[0]!.amount, 50);
+  assert.equal(check(reply(90), "2026-12-26", "Auto ९०").entries[0]!.amount, 90);
+});
 
 const heard = (kind: string) => ({ intent: "log", entries: [{ kind, amount: 500, title: "Loan", people: [{ name: "Amit", share: null }], day: { ago: 1 } }] });
 
