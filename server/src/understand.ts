@@ -1,5 +1,5 @@
 import { weekday } from "./ledger.ts";
-import { CATEGORIES, KINDS, type Category, type Heard, type Kind, type Person } from "./money.ts";
+import { CATEGORIES, equalParts, KINDS, type Category, type Heard, type Kind, type Person } from "./money.ts";
 import { chat } from "./sarvam.ts";
 
 export interface Understood {
@@ -150,7 +150,7 @@ export function clean(raw: unknown, today?: string): Understood {
     const heads = asNumber(e.heads);
     // An open debt is true today. Its "कल" is the day it will be paid, and the same word means yesterday.
     const isOpen = e.kind === "owes_me" || e.kind === "i_owe";
-    entries.push({
+    entries.push(equalParts({
       kind: e.kind as Kind,
       amount,
       title: typeof e.title === "string" && e.title.trim() ? e.title.trim() : "Payment",
@@ -159,7 +159,7 @@ export function clean(raw: unknown, today?: string): Understood {
       heads: heads && heads >= 2 ? Math.round(heads) : null,
       my_share: asNumber(e.my_share),
       days_ago: isOpen || !today ? 0 : daysAgo(e.day, today) ?? 0,
-    });
+    }));
   }
   if (r.intent === "ask") return { intent: "ask", entries: [] };
   return { intent: entries.length ? "log" : "none", entries };

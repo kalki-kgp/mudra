@@ -12,6 +12,18 @@ test("an open debt is dated today, because its \"कल\" is tomorrow", () => {
   assert.equal(clean(heard("lent")).entries[0]!.days_ago, 1);
 });
 
+const split = (amount: number, theirs: number | null, mine: number | null) => clean({
+  intent: "log", entries: [{ kind: "split", amount, title: "Dinner", people: [{ name: "Rahul", share: theirs }], my_share: mine }],
+}).entries[0]!;
+
+test("half of a bill is kept as an equal part, so a corrected bill is shared again", () => {
+  for (const e of [split(1200, 600, 600), split(1200, 600, null), split(1200, null, 600)]) {
+    assert.deepEqual([e.people[0]!.share, e.my_share], [null, null]);
+  }
+  // Parts that are not equal were said for a reason.
+  assert.equal(split(1200, 500, null).people[0]!.share, 500);
+});
+
 test("code counts the days back to the day that was named", () => {
   // 26 December 2026 is a Saturday.
   const ago = (day: unknown) => daysAgo(day, "2026-12-26");

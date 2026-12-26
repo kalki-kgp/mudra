@@ -134,3 +134,10 @@ export function effect(heard: Heard): Effect {
       return { ...none, debts: debt(who, -total) };
   }
 }
+
+/** "Half is Rahul's" is an equal split, however the parts were written. Kept as one, it stays right when the bill is corrected. */
+export function equalParts(heard: Heard): Heard {
+  if (heard.kind !== "split" && heard.kind !== "they_paid") return heard;
+  const equal = { ...heard, my_share: null, people: heard.people.map((p) => ({ ...p, share: null })) };
+  return JSON.stringify(effect(equal)) === JSON.stringify(effect(heard)) ? equal : heard;
+}
