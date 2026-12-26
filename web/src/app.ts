@@ -822,7 +822,8 @@ window.addEventListener("storage", () => {
   books.mine = loadMine() ?? emptyBook();
   if (which === "mine") renderBook();
 });
-new IntersectionObserver(([seen]) => { byId("dock").hidden = seen!.isIntersecting; }).observe(coin);
+// The floating button is for when the coin is out of sight. The coin itself can be pressed too, so half of it is enough.
+new IntersectionObserver(([seen]) => { byId("dock").hidden = seen!.intersectionRatio > 0.3; }, { threshold: [0, 0.3, 1] }).observe(coin);
 
 renderSamples();
 show({ at: "idle" });

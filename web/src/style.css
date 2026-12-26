@@ -57,7 +57,7 @@ h1 { font-size: var(--text-display); font-weight: 750; line-height: 0.98; letter
 .big { font-size: var(--text-xl); font-weight: 650; line-height: 1.2; text-wrap: balance; }
 .answer { line-height: 1.35; font-stretch: 100%; }
 .answer.long { font-size: var(--text-l); }
-.heard { color: var(--color-on-counter-2); overflow-wrap: anywhere; }
+.heard { color: var(--color-on-counter-2); overflow-wrap: anywhere; text-wrap: balance; }
 .logged { display: grid; gap: var(--space-s); }
 .logged span { display: block; }
 .ask { font-weight: 650; }
@@ -148,7 +148,7 @@ select {
   border: 0; border-radius: var(--radius-s); font-weight: 600; margin-inline-end: calc(var(--space-xs) * -1);
 }
 /* The language list names every script, and Anek would download a file for each. */
-#sample-language { font-family: system-ui, sans-serif; font-size: var(--text-xs); }
+#sample-language { font-family: system-ui, sans-serif; font-size: var(--text-xs); margin-inline-start: calc(var(--space-xs) * -1); }
 .counter select { color: var(--color-on-counter); }
 .counter select:hover { background-color: var(--color-counter-2); }
 option { color: var(--color-ink); background: var(--color-paper); }
@@ -256,6 +256,7 @@ a { color: var(--color-accent); font-weight: 600; text-underline-offset: 0.2em; 
   position: fixed; inset-block-end: max(var(--space-m), env(safe-area-inset-bottom)); inset-inline: 0; z-index: 1;
   inline-size: 14rem; margin-inline: auto; padding: var(--space-s); border: 0; border-radius: var(--radius-full);
   background: var(--color-slot); color: var(--color-on-slot); font-size: var(--text-l); font-weight: 650; line-height: 1.2;
+  box-shadow: 0 0 0 1px color-mix(in oklch, var(--color-slot), var(--color-on-slot) 35%);
 }
 .snack { position: fixed; inset-block-end: calc(var(--space-2xl) + var(--space-m) + env(safe-area-inset-bottom)); inset-inline: var(--space-m); z-index: 2; display: grid; gap: var(--space-xs); pointer-events: none; }
 .snack > div { display: grid; grid-template-columns: minmax(0, auto) auto; justify-content: center; }
