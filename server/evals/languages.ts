@@ -5,6 +5,7 @@ import { addDays } from "../src/ledger.ts";
 import { listen, say } from "../src/listen.ts";
 import { exampleBook, today } from "../../web/src/book.ts";
 import { SAMPLES } from "../../web/src/samples.ts";
+import "./patient.ts";
 
 const key = process.env.SARVAM_API_KEY ?? "";
 const asked = process.argv.slice(2) as Language[];

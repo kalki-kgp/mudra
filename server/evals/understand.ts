@@ -2,6 +2,7 @@
 import { effect } from "../src/money.ts";
 import { DEFAULT_ENGINE, understand, type Engine, type Understood } from "../src/understand.ts";
 import { CASES, FRESH, type Case } from "./cases.ts";
+import "./patient.ts";
 
 const key = process.env.SARVAM_API_KEY;
 if (!key) throw new Error("Set SARVAM_API_KEY");
