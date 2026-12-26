@@ -50,6 +50,8 @@ h2 { font-size: var(--text-l); font-weight: 650; line-height: 1.2; }
   flex: 1 0 auto; inline-size: 100%; max-inline-size: 34rem; min-block-size: 9.5rem;
   text-align: center;
 }
+/* It only takes the focus from a button that has just gone, so a ring would point at nothing. */
+.stage:focus { outline: none; }
 h1 { font-size: var(--text-display); font-weight: 750; line-height: 0.98; letter-spacing: -0.015em; text-wrap: balance; }
 .lead { max-inline-size: 30rem; color: var(--color-on-counter-2); text-wrap: pretty; }
 .big { font-size: var(--text-xl); font-weight: 650; line-height: 1.2; text-wrap: balance; }
@@ -57,7 +59,8 @@ h1 { font-size: var(--text-display); font-weight: 750; line-height: 0.98; letter
 .heard { color: var(--color-on-counter-2); overflow-wrap: anywhere; }
 .logged { display: grid; gap: var(--space-s); }
 .logged span { display: block; }
-.after { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-xs); }
+.ask { font-weight: 650; }
+.after { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-xs); }
 
 .on-gold {
   padding: var(--space-xs) var(--space-m); border: 0; border-radius: var(--radius-full);

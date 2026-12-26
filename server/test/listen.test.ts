@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BadRequest, readRequest } from "../src/listen.ts";
+import { BadRequest, isAnother, readRequest } from "../src/listen.ts";
 
 const form = (meta: object) => {
   const f = new FormData();
@@ -49,4 +49,12 @@ test("a savings aim is kept only when it is whole", async () => {
   for (const raw of [null, {}, { title: "Trip", amount: 0, by: "2027-06-30" }, { title: "Trip", amount: 5, by: "June" }, { amount: 5, by: "2027-06-30" }]) {
     assert.equal(await aim(raw), null, JSON.stringify(raw));
   }
+});
+
+test("another person or another day makes it another payment", () => {
+  const entry = { id: "a", day: "2026-12-25", kind: "split" as const, amount: 1200, title: "Dinner", category: "food" as const, people: [{ name: "Rahul", share: null }], heads: null, my_share: null };
+  const said = (on: number | null, ...names: string[]) =>
+    isAnother({ ...entry, amount: 900, days_ago: on ?? 0, on, people: names.map((name) => ({ name, share: null })) }, entry, "2026-12-26");
+  assert.deepEqual([said(null), said(1), said(null, "rahul"), said(null, "Rahul", "Neha")], [false, false, false, false]);
+  assert.deepEqual([said(0), said(null, "Neha"), said(1, "Neha")], [true, true, true]);
 });

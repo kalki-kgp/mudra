@@ -1,6 +1,7 @@
 import type { Language } from "../../server/src/assistant.ts";
-import { addDays, month, type Verdict } from "../../server/src/ledger.ts";
-import type { Reply } from "../../server/src/listen.ts";
+import { addDays, month, openingFor, type Entry, type Verdict } from "../../server/src/ledger.ts";
+import type { Done, Reply } from "../../server/src/listen.ts";
+import { TAKEN_BACK, type Turn as Said } from "../../server/src/talk.ts";
 import { CATEGORIES, KINDS, type Category, type Kind } from "../../server/src/money.ts";
 import {
   about, categoryName, dayText, dayTitle, detail, effectOf, emptyBook, exampleBook, KIND_NAMES, knowsMoney, lastOfMonth, line, loadMine,
@@ -9,6 +10,8 @@ import {
 import { byId, h } from "./dom.ts";
 import { MEANING, SAMPLES } from "./samples.ts";
 import { record, Silent, Speaker, type Recording } from "./voice.ts";
+
+const LANGUAGES = Object.keys(SAMPLES) as Language[];
 
 // The book on screen
 
@@ -37,6 +40,7 @@ function change(name: Which, edit: (b: Book) => void): void {
 
 function open(next: Which): void {
   which = next;
+  talk = [];
   shownMonth = today().slice(0, 7);
   showsAllDays = false;
   fresh = new Set();
@@ -46,25 +50,30 @@ function open(next: Which): void {
 }
 
 function remove(ids: string[], told: string): void {
-  const from = which;
+  snack(told, takeOut(which, ids));
+}
+
+/** Returns what puts them back. */
+function takeOut(from: Which, ids: string[]): () => void {
   let before: Line[] = [];
   change(from, (b) => {
     before = b.entries;
     b.entries = before.filter((e) => !ids.includes(e.id));
   });
-  snack(told, () => {
-    // Only what was removed comes back, in its old place. Anything done since then stays.
-    change(from, (b) => {
-      const kept = new Set([...ids, ...b.entries.map((e) => e.id)]);
-      const old = new Set(before.map((e) => e.id));
-      const now = new Map(b.entries.map((e) => [e.id, e]));
-      b.entries = [
-        ...before.filter((e) => kept.has(e.id)).map((e) => now.get(e.id) ?? e),
-        ...b.entries.filter((e) => !old.has(e.id)),
-      ];
-    });
+  return () => {
+    change(from, (b) => { b.entries = putBack(b.entries, before, ids); });
     focusOn(ids[0] ?? "", "entries-title");
-  });
+  };
+}
+
+/** Only what was removed comes back, in its old place. Anything done since then stays. */
+function putBack(now: Line[], before: Line[], ids: string[]): Line[] {
+  const still = new Map(now.map((e) => [e.id, e]));
+  const old = new Set(before.map((e) => e.id));
+  return [
+    ...before.filter((e) => ids.includes(e.id) || still.has(e.id)).map((e) => still.get(e.id) ?? e),
+    ...now.filter((e) => !old.has(e.id)),
+  ];
 }
 
 /** The page redraws its lists, so whoever uses a keyboard is put back where they were. */
@@ -73,16 +82,30 @@ function focusOn(key: string, otherwise: string): void {
   target.focus({ preventScroll: true });
 }
 
-// One turn: hear it, understand it, then log it or answer it
+// One turn: hear it, understand it, then do it or answer it
 
 type Turn =
   | { at: "idle" | "listening" }
   | { at: "thinking"; heard: string | null }
-  | { at: "logged"; heard: string; entries: Line[] }
+  | ({ at: "done"; heard: string; question: string | null } & Did)
   | { at: "answered"; heard: string; text: string; language: Language; verdict: Verdict | null }
   | { at: "message"; text: string };
 
 let turn: Turn = { at: "idle" };
+/** The last few turns, so "no, it was 800" and "when, then?" make sense. A new visit starts a new talk. */
+let talk: (Said & { at: number })[] = [];
+const MOST_TURNS = 4;
+/** After ten minutes a sentence starts a new talk. */
+const recentTalk = () => talk.filter((t) => Date.now() - t.at < 600_000).map(({ said, reply }) => ({ said, reply }));
+const remember = (into: Which, said: string, reply: string) => {
+  if (into === which) talk = [...talk, { said, reply, at: Date.now() }].slice(-MOST_TURNS);
+};
+/** The last thing said was undone, so the next sentence must not lean on it. */
+function forgetLast(did: Did): void {
+  const last = talk.pop();
+  if (last) talk.push({ ...last, reply: did.logged ? `${TAKEN_BACK} ${did.lines.map((l) => l.title).join(", ")} is not in the book` : "Put back as it was" });
+}
+const inWords = (e: Entry) => [`${e.title} ${rupees(shownPaise(e))}`, detail(e)].filter(Boolean).join(", ");
 /** The turn on screen. An older one still finishes, so what was said is never lost. */
 let current: Asked | null = null;
 let voicePlaying = false;
@@ -91,6 +114,15 @@ const speaker = new Speaker((playing) => {
   voicePlaying = playing;
   renderVoice();
 });
+
+/** What a sentence did to the book, one line for each thing. */
+interface Did {
+  lines: { title: string; more: string }[];
+  logged: boolean;
+  /** False when something has changed since then and so was left alone. null when the sentence did nothing. */
+  undo: (() => boolean) | null;
+}
+const LEFT_ALONE = "It was changed again after that, so it stays as it is now.";
 
 interface Asked {
   into: Which;
@@ -101,6 +133,15 @@ interface Asked {
 class Refused extends Error {}
 const FAILED = "That didn't work. Try again.";
 const quote = (text: string) => `"${text.length > 60 ? `${text.slice(0, 57)}...` : text}"`;
+
+/** Sentences go one at a time, because the next one may lean on what the last one wrote. */
+let queue: Promise<unknown> = Promise.resolve();
+async function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  const before = queue;
+  const mine = before.then(work);
+  queue = mine.catch(() => null);
+  return mine;
+}
 
 /** Stops listening and speaking. A sentence already on its way still lands in its book. */
 function leaveTurn(): void {
@@ -147,36 +188,42 @@ async function take(getWords: (mine: Asked) => Promise<Blob | string | null>): P
   const onScreen = () => mine === current;
   /** What is waiting for a reply. If that fails out of sight, it has to be told. */
   let waiting: string | null = null;
+  let typed = "";
   try {
     const words = await getWords(mine);
+    if (typeof words === "string") typed = words;
     if (!onScreen() || !words) return;
     show({ at: "thinking", heard: typeof words === "string" ? words : null });
 
-    const asked = books[mine.into];
-    const form = new FormData();
-    const entries = asked.entries.map(({ id: _, ...e }) => e);
-    form.set("meta", JSON.stringify({ today: today(), entries, settings: asked.settings }));
-    if (typeof words === "string") form.set("text", words);
-    else form.set("audio", words, `speech.${{ "audio/mp4": "m4a", "audio/ogg": "ogg" }[words.type] ?? "webm"}`);
     waiting = typeof words === "string" ? quote(words) : "Your earlier sentence";
-    const reply = (await (await post("/api/listen", form, mine.cancel)).json()) as Reply;
-    waiting = null;
-
-    if (reply.type === "logged") {
-      const lines = reply.entries.map(line);
-      if (onScreen()) {
-        fresh = new Set(lines.map((l) => l.id));
-        shownMonth = today().slice(0, 7);
+    const reply = await inTurn(async () => {
+      mine.cancel.signal.throwIfAborted();
+      const asked = books[mine.into];
+      const form = new FormData();
+      form.set("meta", JSON.stringify({ today: today(), entries: asked.entries, settings: asked.settings, talk: mine.into === which ? recentTalk() : [] }));
+      if (typeof words === "string") form.set("text", words);
+      else form.set("audio", words, `speech.${{ "audio/mp4": "m4a", "audio/ogg": "ogg" }[words.type] ?? "webm"}`);
+      const got = (await (await post("/api/listen", form, mine.cancel)).json()) as Reply;
+      waiting = null;
+      if (got.type === "done") {
+        const did = act(mine.into, got, onScreen());
+        const told = [...did.lines.map((l) => `${l.title}. ${l.more}`), got.question].filter(Boolean).join(". ");
+        remember(mine.into, got.heard, `${did.logged ? "Written in the book: " : ""}${told}`);
+        if (onScreen()) show({ at: "done", heard: got.heard, question: got.question, ...did });
+        else snack([...did.lines.map((l) => `${l.title}.`), mine.into === "mine" ? "This is in My book." : "This is in the example book.", got.question].filter(Boolean).join(" "), did.undo ? () => { if (!did.undo?.()) snack(LEFT_ALONE); } : undefined);
+      } else if (got.type === "answer") {
+        remember(mine.into, got.heard, got.text);
+        // The next sentence is on screen already, but this may be a question that needs an answer.
+        if (!onScreen()) snack(`${quote(got.heard)}: ${got.text}`);
       }
-      change(mine.into, (b) => { b.entries.push(...lines); });
-      if (onScreen()) show({ at: "logged", heard: reply.heard, entries: lines });
-      else snack(`${lines.map((e) => `${e.title} ${rupees(shownPaise(e))}`).join(", ")} is in ${mine.into === "mine" ? "My book" : "the example book"}.`);
-    } else if (reply.type === "nothing") {
-      const text = reply.heard
-        ? `I heard ${quote(reply.heard)}, but no payment in rupees that I can write down.` : explain(new Silent());
+      return got;
+    });
+
+    if (reply.type === "nothing") {
+      const text = explain(new Silent());
       if (onScreen()) show({ at: "message", text });
       else snack(text);
-    } else if (onScreen()) {
+    } else if (reply.type === "answer" && onScreen()) {
       show({ at: "answered", heard: reply.heard, text: reply.text, language: reply.language, verdict: reply.verdict });
       // The answer is already on screen, so a missing voice is not an error.
       const voice = await post("/api/say", JSON.stringify({ text: reply.text, language: reply.language }), mine.cancel, true)
@@ -189,10 +236,85 @@ async function take(getWords: (mine: Asked) => Promise<Blob | string | null>): P
   } catch (error) {
     const why = explain(error);
     const cancelled = error instanceof DOMException && error.name === "AbortError";
-    if (onScreen()) show({ at: "message", text: why });
+    if (onScreen()) {
+      show({ at: "message", text: why });
+      // So it can be sent again without typing it again.
+      if (typed && !typedText.value) typedText.value = typed;
+    }
     else if (waiting && !cancelled) snack(`${waiting} didn't go through. ${why === FAILED ? "Try again." : why}`);
   }
 }
+
+/** Does to the book what was said, and says what changed. */
+function act(into: Which, r: Done, seen: boolean): Did {
+  const added = r.added.map(line);
+  const next = new Map(r.changed.map((e) => [e.id, { ...line(e), id: e.id! }]));
+  let before: Line[] = [];
+  let had = books[into].settings;
+  let opening = had.opening;
+  change(into, (b) => {
+    before = b.entries;
+    had = b.settings;
+    b.entries = [...before.filter((e) => !r.removed.includes(e.id)).map((e) => next.get(e.id) ?? e), ...added];
+    if (r.hand !== null) {
+      opening = openingFor(r.hand, b.entries);
+      b.settings = { ...b.settings, opening };
+    }
+    if (r.goal) b.settings = { ...b.settings, goal: r.goal.amount, aim: r.goal.aim };
+    if (seen) {
+      fresh = new Set([...added, ...before.filter((e) => next.has(e.id))].map((e) => e.id));
+      shownMonth = today().slice(0, 7);
+    }
+  });
+  const was = before.filter((e) => next.has(e.id));
+  const gone = before.filter((e) => r.removed.includes(e.id));
+
+  const lines = [
+    ...added.map((e) => ({
+      title: `${e.title} ${rupees(shownPaise(e))}`,
+      more: [detail(e), e.day === today() ? null : dayTitle(e.day)].filter(Boolean).join(". ") || "In the book",
+    })),
+    ...was.map((old) => {
+      const now = next.get(old.id)!;
+      const moved = old.day !== now.day && `Moved from ${onDay(old.day)} to ${onDay(now.day)}`;
+      return { title: inWords(now), more: [inWords(old) !== inWords(now) && `It was ${inWords(old)}`, moved].filter(Boolean).join(". ") || `Now under ${categoryName(now.category)}` };
+    }),
+    ...gone.map((e) => ({ title: `Taken out: ${e.title}`, more: `${inWords(e)}, ${onDay(e.day)}` })),
+    ...(r.hand !== null ? [{ title: `${rupees(r.hand * 100)} in hand`, more: "Mudra counts on from here" }] : []),
+    ...(r.goal ? [goalLine(r.goal)] : []),
+  ];
+  const did = added.length + was.length + gone.length > 0 || r.hand !== null || r.goal !== null;
+  if (!did) return { lines: [{ title: "That entry is gone", more: "It isn't in the book any more" }], logged: false, undo: null };
+  return {
+    lines, logged: added.length > 0,
+    undo: () => {
+      let all = true;
+      const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b) || (all = false);
+      change(into, (b) => {
+        const old = new Map(was.map((e) => [e.id, e]));
+        const mine = new Set(added.map((e) => e.id));
+        const left = b.entries.filter((e) => !mine.has(e.id)).map((e) => {
+          const first = old.get(e.id);
+          return first && same(e, next.get(e.id)) ? first : e;
+        });
+        const still = new Set(b.entries.map((e) => e.id));
+        if ([...old.keys(), ...mine].some((id) => !still.has(id))) all = false;
+        b.entries = putBack(left, before, gone.map((e) => e.id));
+        if (r.hand !== null && same(b.settings.opening, opening)) b.settings = { ...b.settings, opening: had.opening };
+        if (r.goal && same([b.settings.goal, b.settings.aim ?? null], [r.goal.amount, r.goal.aim])) b.settings = { ...b.settings, goal: had.goal, aim: had.aim ?? null };
+      });
+      return all;
+    },
+  };
+}
+
+function goalLine({ amount, aim }: NonNullable<Done["goal"]>): { title: string; more: string } {
+  if (aim) return { title: `${aim.title}: ${rupees(aim.amount * 100)}`, more: `Keep ${rupees(amount * 100)} a month until ${dayText(aim.by, { month: "long", year: "numeric" })}` };
+  return amount ? { title: `Goal: ${rupees(amount * 100)} a month`, more: "Mudra checks it before you buy" }
+    : { title: "No savings goal", more: "Say one whenever you like" };
+}
+/** The day in the middle of a sentence. */
+const onDay = (day: string) => (day >= addDays(today(), -1) && day <= today() ? dayTitle(day).toLowerCase() : dayTitle(day));
 
 function press(): void {
   if (turn.at === "listening") return current?.recording?.finish();
@@ -220,12 +342,13 @@ function say(text: string): void {
 
 const coin = byId<HTMLButtonElement>("coin");
 const stage = byId("stage");
+const typedText = byId<HTMLInputElement>("typed-text");
 
 const COIN = {
   idle: ["Speak", "Speak"],
   listening: ["Listening", "Listening. Press when you're done"],
   thinking: ["Thinking", "Thinking. Press to cancel"],
-  logged: ["Speak", "Speak"],
+  done: ["Speak", "Speak"],
   answered: ["Speak", "Speak"],
   message: ["Speak", "Speak"],
 } as const;
@@ -236,8 +359,11 @@ function show(next: Turn): void {
   coin.dataset.state = next.at;
   coin.setAttribute("aria-label", name);
   byId("coin-label").textContent = label;
+  // The button that was pressed is about to go, so whoever uses a keyboard goes on from the result.
+  const inUse = document.activeElement?.closest("#stage, #samples") != null;
   byId("samples").hidden = next.at !== "idle";
   stage.replaceChildren(...stageFor(next));
+  if (inUse) stage.focus({ preventScroll: true });
   renderVoice();
   // On a phone the text box is below the coin, so the result could appear above the screen.
   if (next.at !== "idle" && stage.getBoundingClientRect().top < 0) stage.scrollIntoView({ block: "start", behavior: glide() });
@@ -257,17 +383,17 @@ function stageFor(t: Turn): HTMLElement[] {
       return [h("p", { className: "big" }, "Go on, I'm listening"), h("p", { className: "lead" }, "It stops when you go quiet.")];
     case "thinking":
       return t.heard ? [heard(t.heard)] : [h("p", { className: "big" }, "One moment")];
-    case "logged":
+    case "done":
       return [
         heard(t.heard),
-        h("ul", { className: "logged" }, ...t.entries.map((e) =>
-          h("li", {},
-            h("span", { className: "big" }, `${e.title} ${rupees(shownPaise(e))}`),
-            h("span", {}, [detail(e), e.day === today() ? null : dayTitle(e.day)].filter(Boolean).join(". ") || "In the book")))),
-        h("p", { className: "after" }, h("button", {
+        h("ul", { className: "logged" }, ...t.lines.map((l) =>
+          h("li", {}, h("span", { className: "big" }, l.title), h("span", {}, l.more)))),
+        ...(t.question ? [h("p", { className: "ask" }, t.question)] : []),
+        h("p", { className: "after" }, t.undo !== null && h("button", {
           type: "button", className: "on-gold",
           onclick: () => {
-            remove(t.entries.map((e) => e.id), "Taken out of the book.");
+            snack(t.undo?.() ? "Back as it was." : LEFT_ALONE);
+            forgetLast(t);
             show({ at: "idle" });
           },
         }, "Undo"), tryAnother()),
@@ -341,6 +467,7 @@ function renderHand(): void {
   const m = month(b.entries, today());
   const keep = onPaceToKeep(b, today());
   const goal = b.settings.goal * 100;
+  const aim = b.settings.aim;
   const pace = keep === null ? null
     : keep < 0 ? `At this pace you'll spend ${about(-keep)} more than you earn this month.`
     : !goal ? `At this pace you'll keep ${about(keep)} this month.`
@@ -355,6 +482,7 @@ function renderHand(): void {
       h("div", { className: "in-hand" }, h("dt", {}, "In hand"), inHand),
       figure("Spent this month", m.now.spend),
       figure("Earned this month", m.now.income)),
+    ...(aim ? [h("p", {}, `${aim.title}: ${rupees(aim.amount * 100)} by ${dayText(aim.by, { month: "long", year: "numeric" })}. That takes ${about(goal)} a month.`)] : []),
     ...(pace ? [h("p", {}, pace)] : []),
     ...(!knowsMoney(b.entries, b.settings) ? [h("p", {}, "Mudra can't tell you what you can afford until it knows how much money you have now. ",
       h("button", { type: "button", className: "quiet", onclick: openSettings }, "Set it"))] : []),
@@ -524,7 +652,10 @@ function openSettings(): void {
       if (hand.value !== asShown && hand.value !== "") {
         settings.opening = Math.round(Number(hand.value) * 100 - pocket(entries, { opening: 0, goal: 0 })) / 100;
       }
-      settings.goal = Number(goal.value) || 0;
+      const monthly = Number(goal.value) || 0;
+      // A goal typed here replaces the one worked out from what they are saving for.
+      if (monthly !== settings.goal) settings.aim = null;
+      settings.goal = monthly;
     });
     return "settings";
   },
@@ -620,6 +751,7 @@ function snack(text: string, undo?: () => void): void {
     onclick: () => {
       note.remove();
       undo();
+      if (document.activeElement === document.body) stage.focus({ preventScroll: true });
     },
   }, "Undo"));
   box.append(note);
@@ -630,7 +762,6 @@ function snack(text: string, undo?: () => void): void {
 // Example sentences
 
 const languagePick = byId<HTMLSelectElement>("sample-language");
-const LANGUAGES = Object.keys(SAMPLES) as Language[];
 
 function renderSamples(): void {
   const picked = languagePick.value as Language | "mix";
@@ -663,12 +794,11 @@ byId("open-settings").onclick = openSettings;
 byId("add").onclick = () => openEditor(null);
 byId<HTMLFormElement>("typed").onsubmit = (e) => {
   e.preventDefault();
-  const input = byId<HTMLInputElement>("typed-text");
-  const text = input.value.trim();
+  const text = typedText.value.trim();
   if (!text) return;
-  input.value = "";
+  typedText.value = "";
   // Puts a phone's keyboard away, so the answer has room.
-  if (matchMedia("(pointer: coarse)").matches) input.blur();
+  if (matchMedia("(pointer: coarse)").matches) typedText.blur();
   say(text);
 };
 for (const radio of document.querySelectorAll<HTMLInputElement>('input[name="book"]')) {

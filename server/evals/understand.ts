@@ -18,9 +18,11 @@ const flat = (debts: Record<string, number>) =>
 
 function problem(c: Case, got: Understood): string | null {
   if (typeof c.want === "string") return got.intent === c.want ? null : `intent ${got.intent}`;
-  if (got.entries.length !== c.want.length) return `${got.entries.length} entries, intent ${got.intent}`;
+  // The book is empty here, so "cab was 900" is a new payment too.
+  const entries = [...got.entries, ...got.again];
+  if (entries.length !== c.want.length) return `${entries.length} entries, intent ${got.intent}`;
   for (const [i, [kind, amount, spend, debts = {}, days = 0]] of c.want.entries()) {
-    const e = got.entries[i]!;
+    const e = entries[i]!;
     const x = effect(e);
     const owed = Object.fromEntries(x.debts.map((d) => [d.name, d.paise / 100]));
     // Two labels can mean the same money ("lent" and a split that is all his), so
@@ -46,7 +48,7 @@ for (const engine of engines) for (const [set, cases] of [["tuned", CASES], ["fr
       const start = performance.now();
       let bad: string | null;
       try {
-        bad = problem(c, await understand(key, c.say, "2026-12-22", [], engine));
+        bad = problem(c, await understand(key, c.say, { today: "2026-12-22", people: [], recent: [], older: [], talk: [] }, engine));
       } catch (e) {
         bad = String(e).slice(0, 160);
       }

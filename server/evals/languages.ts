@@ -26,7 +26,7 @@ async function check(language: Language, i: number): Promise<void> {
     const r = await listen(key, { audio, text: "", today: day, entries, settings, talk: [] });
     heard = r.heard;
     if (i === 0) {
-      const e = r.type === "logged" ? r.entries[0] : undefined;
+      const e = r.type === "done" ? r.added[0] : undefined;
       got = e ? `${e.kind} ${e.amount} ${e.day} ${JSON.stringify(e.effect.debts)}` : r.type;
       const rahul = e?.effect.debts.find((d) => d.name === "Rahul");
       if (e?.amount !== 1200 || e.day !== addDays(day, -1) || rahul?.paise !== 60_000) wrong = "not 1,200 yesterday with 600 from Rahul";

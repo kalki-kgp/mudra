@@ -1,9 +1,10 @@
 import { answer, isLanguage, type Answer, type Language } from "./assistant.ts";
-import { addDays, isDay, type Aim, type Entry, type Settings } from "./ledger.ts";
-import { effect, type Effect } from "./money.ts";
+import { findChanges } from "./correct.ts";
+import { addDays, balances, isDay, monthlyFor, type Aim, type Entry, type Settings } from "./ledger.ts";
+import { corrected, effect, type Effect, type Fix, type Heard } from "./money.ts";
 import { speak, transcribe } from "./sarvam.ts";
-import type { Turn } from "./talk.ts";
-import { clean, orBackup, understand } from "./understand.ts";
+import { TAKEN_BACK, type Turn } from "./talk.ts";
+import { cleanEntry, orBackup, understand, type Again } from "./understand.ts";
 
 export interface Request {
   audio: File | null;
@@ -16,10 +17,23 @@ export interface Request {
   talk: Turn[];
 }
 
-export type Reply =
-  | { type: "nothing"; heard: string }
-  | { type: "logged"; heard: string; entries: (Entry & { effect: Effect })[] }
-  | ({ type: "answer"; heard: string } & Answer);
+type Written = Entry & { effect: Effect };
+/** What one sentence does to the book. "No, it was 800, and tea 20" does two things. */
+export interface Done {
+  type: "done";
+  heard: string;
+  added: Written[];
+  /** Entries as they are now, under the ids they had. */
+  changed: Written[];
+  removed: string[];
+  /** Rupees in hand, counted after all of the above. */
+  hand: number | null;
+  /** Rupees to keep each month, 0 for no goal any more. */
+  goal: { amount: number; aim: Aim | null } | null;
+  /** What Mudra still has to know, when the rest was clear. */
+  question: string | null;
+}
+export type Reply = { type: "nothing"; heard: string } | Done | ({ type: "answer"; heard: string } & Answer);
 
 export class BadRequest extends Error {}
 
@@ -27,6 +41,8 @@ const MAX_ENTRIES = 5000;
 /** 30 s, Saaras's limit, is well below this in any codec a phone records. */
 const MAX_AUDIO = 6_000_000;
 const MAX_TURNS = 4;
+/** Entries that come along with every sentence. A correction looks through the whole book. */
+const RECENT = 20;
 
 const number = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
 
@@ -48,8 +64,8 @@ export async function readRequest(form: FormData): Promise<Request> {
   const entries: Entry[] = [];
   for (const raw of (Array.isArray(meta.entries) ? meta.entries : []).slice(-MAX_ENTRIES)) {
     const day = (raw as { day?: unknown } | null)?.day;
-    const [entry] = clean({ entries: [raw] }).entries;
-    if (!entry || !isDay(day)) continue;
+    const entry = cleanEntry(raw);
+    if (!entry?.amount || !isDay(day)) continue;
     const { days_ago: _, ...rest } = entry;
     const { id } = raw as { id?: unknown };
     entries.push({ ...rest, day, ...(typeof id === "string" && id && { id: id.slice(0, 80) }) });
@@ -74,24 +90,148 @@ function readAim(raw: unknown): Aim | null {
     ? { title: title.trim().slice(0, 60), amount: number(amount), by } : null;
 }
 
+/** "Rahul paid me back" without an amount means all of it. */
+function paidInFull(e: Heard, owed: Map<string, number>): Heard | null {
+  const who = e.people[0]?.name.toLowerCase();
+  const paise = [...owed].find(([name]) => name.toLowerCase() === who)?.[1] ?? 0;
+  const open = e.kind === "got_back" ? paise : e.kind === "paid_back" ? -paise : 0;
+  return open > 0 ? { ...e, amount: open / 100 } : null;
+}
+
+const write = ({ days_ago, ...e }: Heard, today: string): Written => ({
+  ...e, day: addDays(today, -days_ago), effect: effect({ ...e, days_ago }),
+});
+
+/** The entry after its correction, or null when that changes nothing. */
+function rewrite({ id, day, ...was }: Entry, fix: Fix, today: string): Written | null {
+  const next = write(corrected({ ...was, days_ago: 0 }, fix), today);
+  const now = { ...next, id, day: fix.days_ago === null ? day : next.day };
+  const plain = ({ kind, amount, title, category, people, heads, my_share, day: on }: Entry) =>
+    JSON.stringify([kind, amount, title, category, people, heads, my_share, on]);
+  return plain(now) === plain({ ...was, day }) ? null : now;
+}
+
+/** "Dinner was 900 with Neha" is another dinner than the one with Rahul, and "lunch was 250 today" than yesterday's. */
+export function isAnother(e: Again, entry: Entry, today: string): boolean {
+  const known = new Set(entry.people.map((p) => p.name.toLowerCase()));
+  return (e.on !== null && addDays(today, -e.on) !== entry.day)
+    || (e.people.length > 0 && !e.people.some((p) => known.has(p.name.toLowerCase())));
+}
+
+/** Something Mudra can't do yet. ask is shown beside what it did do, and tell is for an answer in their own language. */
+interface Doubt {
+  ask: string;
+  tell: string;
+}
+
+/** What an answer has to deal with when there was nothing to write down. */
+const SITUATION = {
+  not_yet: "They will pay this later, so it is not in the book. Say that they can tell you once it is paid.",
+  not_mine: "This is what other people did with their own money, so it doesn't belong in the user's book. Say so in a friendly way, and that they can tell you if they paid a part of it or owe a part of it.",
+  talk: "There is nothing here to write down. Answer like a friend. If Mudra can't do it, say what they can do instead.",
+};
+
 export async function listen(key: string, r: Request): Promise<Reply> {
   const heard = r.audio ? (await transcribe(key, r.audio, r.audio.name || "audio.m4a")).text : r.text;
   if (!heard) return { type: "nothing", heard: "" };
-  const known = [...new Set(r.entries.flatMap((e) => e.people.map((p) => p.name)))].slice(-100);
-  const got = await orBackup((engine) => understand(key, heard, r.today, known, engine));
-  if (got.intent === "ask") {
-    return { type: "answer", heard, ...(await answer(key, heard, r)) };
+  const { entries, today, talk } = r;
+  const recent = entries.slice(-RECENT).reverse();
+  const people = [...new Set(entries.flatMap((e) => e.people.map((p) => p.name)))].slice(-100);
+  const older = [...new Set(entries.slice(0, -RECENT).map((e) => e.title))].slice(-60);
+  const hear = (said: string, before: Turn[]) =>
+    orBackup((engine) => understand(key, said, { today, people, recent, older, talk: before }, engine));
+  const got = await hear(heard, talk);
+  const tell = async (situation?: string): Promise<Reply> =>
+    ({ type: "answer", heard, ...(await answer(key, heard, r, situation)) });
+  if (got.intent === "ask") return tell();
+  if (got.intent === "talk") return tell(SITUATION[got.because ?? "talk"]);
+
+  const doubts: Doubt[] = [];
+  const done: Done = { type: "done", heard, added: [], changed: [], removed: [], hand: got.hand, goal: null, question: null };
+
+  if (got.corrects) {
+    const isNew = [...got.entries, ...got.missing].map((e) => [e.title, ...e.people.map((p) => p.name)].join(" "));
+    const book = await orBackup((engine) => findChanges(key, heard, today, entries, talk, isNew, engine));
+    // What was just undone is not in the book, so a bare "no, it was 500" can't mean anything that is.
+    const last = talk.at(-1);
+    const gone = book.named === null && last?.reply.startsWith(TAKEN_BACK);
+    const { month, changes: found, remove } = gone ? { month: null, changes: [], remove: [] } : book;
+    const others = new Set<Again>();
+    const changes = found.filter(({ entry, fix }) => {
+      const another = book.named !== null && got.again.find((e) => e.amount === fix?.amount && isAnother(e, entry, today));
+      if (another) others.add(another);
+      return !another;
+    });
+    done.removed = remove.flatMap((e) => e.id ?? []);
+    for (const { entry, fix } of changes) {
+      if (fix) done.changed.push(...[rewrite(entry, fix, today)].filter((e) => e !== null));
+      else {
+        doubts.push({
+          ask: `What should ${entry.title} be instead?`,
+          tell: `They say this entry is wrong, but not what is right: ${entry.title}, ${entry.amount} rupees. Only ask them what is right, for example how much it was.`,
+        });
+      }
+    }
+    if (gone && got.intent === "fix") {
+      // "Movie 400", undone, and then "no, it was 500": the movie is written down after all, with the right amount.
+      const first = (await hear(last!.said, talk.slice(0, -1))).entries.map((e) => write(e, today));
+      const right = await orBackup((engine) => findChanges(key, heard, today, first, [], [], engine));
+      for (const { entry, fix } of right.changes) if (fix) done.added.push(rewrite(entry, fix, today) ?? { ...entry, effect: effect({ ...entry, days_ago: 0 }) });
+    }
+    const some = changes.length + remove.length > 0;
+    // "Chai 25 ki thi" corrects a tea. Without any tea in the book it is a new payment.
+    const titles = new Set(entries.map((e) => e.title.toLowerCase()));
+    const fresh = got.again.filter((e) => others.has(e) || (!found.length && !remove.length && !gone && !month && !titles.has(e.title.toLowerCase())));
+    if (fresh.length) {
+      // With the book in view, "dinner was 250 today" borrows Rahul from yesterday's dinner. So it is heard again without it.
+      const alone = await orBackup((engine) => understand(key, heard, { today, people, recent: [], older: [], talk: [] }, engine));
+      const said = [...alone.entries, ...alone.again];
+      for (const e of fresh) {
+        const at = said.findIndex((one) => one.amount === e.amount);
+        const { on: _, ...plain } = at < 0 ? e : { on: null, ...said.splice(at, 1)[0]! };
+        got.entries.push(plain);
+      }
+    }
+    if (!some && !done.added.length && !fresh.length) {
+      doubts.push({
+        ask: "I couldn't find the entry you want to change. Press it in the list.",
+        tell: "They want to change something in the book, but Mudra can't find that entry. Say so, and ask them to press the entry in the list to change it.",
+      });
+    } else if (some && !doubts.length && !done.removed.length && !done.changed.length) {
+      doubts.push({ ask: "The book already says so.", tell: "The book already says exactly that. Tell them nothing had to change." });
+    }
   }
-  if (got.intent === "none") return { type: "nothing", heard };
-  return {
-    type: "logged",
-    heard,
-    entries: got.entries.map(({ days_ago, ...e }) => ({
-      ...e,
-      day: addDays(r.today, -days_ago),
-      effect: effect({ ...e, days_ago }),
-    })),
-  };
+
+  const owed = balances(entries);
+  const unsaid: string[] = [];
+  // "No, it was 900, and remove the tea" needs no price for the tea.
+  const settled = new Set([...done.changed, ...entries.filter((e) => e.id && done.removed.includes(e.id))].map((e) => e.title.toLowerCase()));
+  for (const e of got.missing.filter((e) => !settled.has(e.title.toLowerCase()))) {
+    const full = paidInFull(e, owed);
+    if (full) got.entries.push(full);
+    else unsaid.push(e.title);
+  }
+  done.added.push(...got.entries.map((e) => write(e, today)));
+  if (unsaid.length) {
+    doubts.push({
+      ask: `How much was the ${unsaid.join(" and the ").toLowerCase()}?`,
+      tell: `They paid for something (${unsaid.join(", ")}) but didn't say how much. Only ask them how much it was.`,
+    });
+  }
+
+  const { aim } = got;
+  if (aim?.by) done.goal = { amount: monthlyFor({ ...aim, by: aim.by }, today) / 100, aim: { ...aim, by: aim.by } };
+  else if (got.goal !== null) done.goal = { amount: got.goal, aim: null };
+  else if (aim) {
+    doubts.push({
+      ask: `By which month do you need the ₹${aim.amount.toLocaleString("en-IN")}?`,
+      tell: `They want to save for something (${aim.title}) but didn't say until when. Only ask them by which month they need the money.`,
+    });
+  }
+
+  const did = done.added.length || done.changed.length || done.removed.length || done.hand !== null || done.goal;
+  if (!did) return tell(doubts.map((d) => d.tell).join(" ") || SITUATION.talk);
+  return { ...done, question: doubts.map((d) => d.ask).join(" ") || null };
 }
 
 export const SPEAKERS: Record<Language, string> = {

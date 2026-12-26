@@ -2,7 +2,7 @@ import type { Kind } from "../src/money.ts";
 
 /** Expected: [kind, amount, my spend in rupees, debts in rupees by name]. */
 export type Want = [Kind, number, number, Record<string, number>?, number?];
-export interface Case { say: string; want: Want[] | "ask" | "none" }
+export interface Case { say: string; want: Want[] | "ask" | "talk" }
 
 // Said on a Tuesday. The last number in a Want is days ago.
 export const CASES: Case[] = [
@@ -51,7 +51,7 @@ export const CASES: Case[] = [
   { say: "How much did I spend on food last week", want: "ask" },
   { say: "Can I afford a 20000 phone this month", want: "ask" },
   // Nothing to log
-  { say: "हॅलो, ऐकू येतंय का", want: "none" },
+  { say: "हॅलो, ऐकू येतंय का", want: "talk" },
 ];
 
 /** Never used to tune the instructions, so this score shows how it does on new sentences. */
@@ -75,7 +75,7 @@ export const FRESH: Case[] = [
   { say: "పెట్రోల్ కి 300 పెట్టాను", want: [["spent", 300, 300]] },
   { say: "माझ्याकडे किती पैसे उरलेत?", want: "ask" },
   { say: "Should I buy the 1200 headphones or wait", want: "ask" },
-  { say: "आज मौसम अच्छा है", want: "none" },
+  { say: "आज मौसम अच्छा है", want: "talk" },
   // Days, looked up from Tuesday 22 December
   { say: "Paid 300 for lunch last Friday", want: [["spent", 300, 300, {}, 4]] },
   { say: "सोमवारी भाजीला 40 दिले", want: [["spent", 40, 40, {}, 1]] },
@@ -89,6 +89,6 @@ export const FRESH: Case[] = [
   { say: "राहुल से 1500 लेने हैं", want: [["owes_me", 1500, 0, { Rahul: 1500 }]] },
   { say: "मुझे अमित को कल 500 देने हैं", want: [["i_owe", 500, 0, { Amit: -500 }]] },
   // Not a payment in rupees that happened
-  { say: "Will pay 500 to the maid tomorrow", want: "none" },
-  { say: "Paid 20 dollars for the domain", want: "none" },
+  { say: "Will pay 500 to the maid tomorrow", want: "talk" },
+  { say: "Paid 20 dollars for the domain", want: "talk" },
 ];
