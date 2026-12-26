@@ -1,4 +1,5 @@
 import { effect, toPaise, type Category, type Heard } from "./money.ts";
+import type { Paper } from "./split.ts";
 
 /** A saved entry. The day is fixed when it is logged. */
 export interface Entry extends Omit<Heard, "days_ago"> {
@@ -6,6 +7,8 @@ export interface Entry extends Omit<Heard, "days_ago"> {
   id?: string;
   /** YYYY-MM-DD in the speaker's own time zone. */
   day: string;
+  /** The bill it came from, so "the biryani was mine" makes sense tomorrow too. */
+  paper?: Paper;
 }
 
 export interface Settings {
