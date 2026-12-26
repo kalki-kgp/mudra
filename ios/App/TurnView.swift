@@ -24,13 +24,13 @@ struct TurnView: View {
         .sensoryFeedback(trigger: conversation.state) { _, new in
             switch new {
             case .listening: .impact
-            case .logged: .success
+            case .done: .success
             default: nil
             }
         }
         .task(id: conversation.state) {
             // A logged payment needs nothing more from the speaker, so the sheet leaves by itself.
-            guard case .logged = conversation.state else { return }
+            guard case .done(_, let did) = conversation.state, did.lines.isEmpty, did.question == nil else { return }
             try? await Task.sleep(for: .seconds(5))
             if !Task.isCancelled { dismiss() }
         }
@@ -51,17 +51,27 @@ struct TurnView: View {
                 Bars(level: conversation.recorder.level).frame(height: 88)
             case .thinking:
                 ProgressView().controlSize(.large)
-            case .logged(let heard, let entries):
+            case .done(let heard, let did):
                 Text(heard).foregroundStyle(.secondary)
-                VStack(spacing: 0) {
-                    ForEach(entries) { EntryRow(entry: $0).padding(.vertical, 10) }
+                if !did.added.isEmpty {
+                    VStack(spacing: 0) {
+                        ForEach(did.added) { EntryRow(entry: $0).padding(.vertical, 10) }
+                    }
+                    .multilineTextAlignment(.leading)
                 }
-                .multilineTextAlignment(.leading)
-            case .answered(let heard, let answer):
+                ForEach(did.lines) { line in
+                    VStack(spacing: 6) {
+                        Text(line.title).font(.title2.weight(.semibold))
+                        Text(line.more).foregroundStyle(.secondary)
+                    }
+                }
+                if let question = did.question { Text(question).font(.title3.weight(.semibold)) }
+            case .answered(let heard, let answer, let verdict):
                 ScrollView {
                     VStack(spacing: 16) {
                         Text(heard).foregroundStyle(.secondary)
                         Text(answer).font(.title2.weight(.semibold)).textSelection(.enabled)
+                        if let verdict { Working(verdict: verdict) }
                     }
                 }
                 .scrollBounceBehavior(.basedOnSize)
@@ -89,12 +99,14 @@ struct TurnView: View {
                         }
                         .labelStyle(.iconOnly).buttonStyle(.glass)
                         Button("Done", action: conversation.recorder.finish).buttonStyle(.glassProminent)
-                    case .logged(_, let entries):
-                        Button("Undo", systemImage: "arrow.uturn.backward") {
-                            conversation.undo(entries)
-                            dismiss()
+                    case .done:
+                        if conversation.takeBack != nil {
+                            Button("Undo", systemImage: "arrow.uturn.backward") {
+                                conversation.undo()
+                                dismiss()
+                            }
+                            .buttonStyle(.glass)
                         }
-                        .buttonStyle(.glass)
                         speakAgain
                     case .answered, .message, .waiting: speakAgain
                     case .idle, .thinking: EmptyView()
@@ -116,6 +128,40 @@ struct TurnView: View {
         typing = false
         text = ""
         conversation.send(said)
+    }
+}
+
+/// The sums behind "can I buy it", as code worked them out.
+private struct Working: View {
+    let verdict: Verdict
+
+    var body: some View {
+        // The usual spending is an estimate, so paise beside it would only be noise. Without it the sum is exact.
+        let whole = { (paise: Int) in verdict.restOfMonth == 0 ? paise : Int((Double(paise) / 100).rounded()) * 100 }
+        let (inHand, price, left) = (whole(verdict.inHand), whole(verdict.price), whole(verdict.left))
+        // Worked back from the rounded rows, so the column adds up to the rupee.
+        let rest = inHand - price - left
+        VStack(spacing: 10) {
+            row("In hand now", inHand)
+            row("If you buy it", -price)
+            if rest != 0 { row("Your usual spending until month end", -rest) }
+            Divider()
+            row("Left on \(lastDay)", left).fontWeight(.semibold)
+            if verdict.goal > 0 { row("Your savings goal", verdict.goal) }
+        }
+        .font(.subheadline)
+        .multilineTextAlignment(.leading)
+        .padding(.top, 8)
+    }
+
+    private func row(_ name: String, _ paise: Int) -> some View {
+        LabeledContent(name) { Text(paise.rupees).monospacedDigit().foregroundStyle(.primary) }
+    }
+
+    private var lastDay: String {
+        let calendar = Calendar.current
+        let end = calendar.dateInterval(of: .month, for: .now)?.end ?? .now
+        return calendar.date(byAdding: .day, value: -1, to: end)!.formatted(.dateTime.day().month(.wide))
     }
 }
 

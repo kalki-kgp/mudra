@@ -61,6 +61,10 @@ struct RootView: View {
         .onOpenURL { url in
             if url.host() == "speak" { speak() }
         }
+        .alert("You said this offline", isPresented: Binding(get: { !conversation.late.isEmpty && !showsTurn }, set: { if !$0 { conversation.late = [] } })) {
+        } message: {
+            Text(conversation.late.joined(separator: "\n\n"))
+        }
         .onChange(of: phase, initial: true) { _, phase in
             if phase == .active { Task { await conversation.catchUp() } }
         }

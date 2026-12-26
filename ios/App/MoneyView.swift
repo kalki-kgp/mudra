@@ -5,7 +5,9 @@ struct MoneyView: View {
     @Query(sort: [SortDescriptor(\Entry.day, order: .reverse), SortDescriptor(\Entry.created, order: .reverse)])
     private var entries: [Entry]
     @Environment(\.modelContext) private var context
-    @AppStorage(Settings.opening) private var opening = 0.0
+    @AppStorage(Settings.opening) private var opening: Double?
+    @AppStorage(Settings.goal) private var goal = 0.0
+    @AppStorage(Settings.aim) private var aim: Aim?
     @State private var editing: Entry?
     @State private var showsSettings = false
 
@@ -51,7 +53,7 @@ struct MoneyView: View {
         return VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("In hand").foregroundStyle(.secondary)
-                Text(entries.inHand(opening: opening).rupees)
+                Text(entries.inHand(opening: opening ?? 0).rupees)
                     .font(.system(size: 46, weight: .bold, design: .rounded))
                     .minimumScaleFactor(0.5).lineLimit(1)
                     .contentTransition(.numericText())
@@ -60,6 +62,14 @@ struct MoneyView: View {
             HStack(spacing: 32) {
                 figure("Spent this month", month.spend)
                 figure("Earned this month", month.income)
+            }
+            if let aim {
+                Text("\(aim.title): \(Heard.paise(aim.amount).rupees) by \(aim.month). That takes \(Heard.paise(goal).rupees) a month.")
+                    .font(.subheadline)
+            }
+            if !entries.isEmpty, !entries.knowsMoney(Chosen(opening: opening, goal: goal, aim: aim)) {
+                Button("Say how much money you have now, or set it here. Then Mudra can tell what you can afford.") { showsSettings = true }
+                    .font(.subheadline).multilineTextAlignment(.leading)
             }
         }
         .padding(.vertical, 4)
@@ -102,38 +112,21 @@ struct EntryRow: View {
         return e.spend > 0 ? e.spend.rupees : Heard.paise(entry.amount).rupees
     }
 
-    private var detail: String? {
-        let debts = entry.effect.debts
-        let names = debts.map(\.name).formatted(.list(type: .and))
-        switch entry.kind {
-        case .spent, .received: return nil
-        case .split:
-            guard let first = debts.first else { return nil }
-            let same = debts.allSatisfy { $0.paise == first.paise }
-            if debts.count == 1 { return "\(first.name) owes you \(first.paise.rupees)" }
-            return same ? "\(names) owe you \(first.paise.rupees) each"
-                : "\(names) owe you \(debts.reduce(0) { $0 + $1.paise }.rupees)"
-        case .theyPaid: return "\(names) paid, you owe \(entry.effect.spend.rupees)"
-        case .lent: return "Lent to \(names)"
-        case .borrowed: return "Borrowed from \(names)"
-        case .gotBack: return "\(names) paid you back"
-        case .paidBack: return "Paid back to \(names)"
-        case .owesMe: return "\(names) owes you"
-        case .iOwe: return "You owe \(names)"
-        }
-    }
+    private var detail: String? { entry.detail }
 }
 
 struct SettingsView: View {
-    @AppStorage(Settings.opening) private var opening = 0.0
+    @Query private var entries: [Entry]
+    @AppStorage(Settings.opening) private var opening: Double?
     @AppStorage(Settings.goal) private var goal = 0.0
+    @AppStorage(Settings.aim) private var aim: Aim?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             Form {
-                field("Money you started with", $opening)
-                field("Save each month", $goal)
+                field("Money you have now", hand)
+                field("Save each month", monthly)
                 Section {
                     Text("In iPhone Settings, open Accessibility, Touch, Back Tap, Double Tap and choose “Speak”.")
                 } header: { Text("Open with a double tap") }
@@ -144,10 +137,27 @@ struct SettingsView: View {
         }
     }
 
-    private func field(_ name: String, _ value: Binding<Double>) -> some View {
+    /// Entries keep counting from here, so the money before them is what makes today's figure right.
+    private var hand: Binding<Double?> {
+        Binding {
+            entries.knowsMoney(Chosen(opening: opening, goal: goal, aim: aim)) ? Double(entries.inHand(opening: opening ?? 0)) / 100 : nil
+        } set: { new in
+            if let new { opening = Double(Heard.paise(new) - entries.inHand(opening: 0)) / 100 }
+        }
+    }
+
+    /// A goal typed here replaces the one worked out from what they are saving for.
+    private var monthly: Binding<Double?> {
+        Binding { goal == 0 ? nil : goal } set: { new in
+            if new ?? 0 != goal { aim = nil }
+            goal = new ?? 0
+        }
+    }
+
+    private func field(_ name: String, _ value: Binding<Double?>) -> some View {
         LabeledContent(name) {
-            TextField("₹0", value: value, format: .currency(code: "INR").precision(.fractionLength(0)))
-                .keyboardType(.numberPad).multilineTextAlignment(.trailing)
+            TextField("₹0", value: value, format: .currency(code: "INR").precision(.fractionLength(0...2)))
+                .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
         }
     }
 }

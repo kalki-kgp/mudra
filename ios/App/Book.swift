@@ -5,6 +5,54 @@ import SwiftData
 enum Settings {
     static let opening = "opening"
     static let goal = "goal"
+    static let aim = "aim"
+
+    /// All of it at once, as the server sends and receives it.
+    static var all: Chosen {
+        get {
+            let saved = UserDefaults.standard
+            return Chosen(opening: saved.object(forKey: opening) as? Double, goal: saved.double(forKey: goal),
+                          aim: saved.string(forKey: aim).flatMap(Aim.init(rawValue:)))
+        }
+        set {
+            UserDefaults.standard.set(newValue.opening, forKey: opening)
+            UserDefaults.standard.set(newValue.goal, forKey: goal)
+            UserDefaults.standard.set(newValue.aim?.rawValue, forKey: aim)
+        }
+    }
+}
+
+nonisolated struct Chosen: Codable, Equatable {
+    /// Money before the first entry. Nil until they have said how much they have, so there is no advice on a guess.
+    var opening: Double?
+    /// To keep each month. 0 when not set.
+    var goal: Double
+    var aim: Aim?
+}
+
+/// What the monthly goal is for. Saved as JSON text, so a view can watch it with AppStorage.
+nonisolated struct Aim: Codable, Equatable, RawRepresentable {
+    var title: String
+    var amount: Double
+    var by: String
+
+    private struct Plain: Codable { var title: String; var amount: Double; var by: String }
+
+    init?(rawValue: String) {
+        guard let plain = try? JSONDecoder().decode(Plain.self, from: Data(rawValue.utf8)) else { return nil }
+        (title, amount, by) = (plain.title, plain.amount, plain.by)
+    }
+    var rawValue: String {
+        (try? JSONEncoder().encode(Plain(title: title, amount: amount, by: by))).map { String(decoding: $0, as: UTF8.self) } ?? ""
+    }
+    init(from decoder: Decoder) throws {
+        let plain = try Plain(from: decoder)
+        (title, amount, by) = (plain.title, plain.amount, plain.by)
+    }
+    func encode(to encoder: Encoder) throws { try Plain(title: title, amount: amount, by: by).encode(to: encoder) }
+
+    /// "June 2027"
+    @MainActor var month: String { Day.date(by).formatted(.dateTime.month(.wide).year()) }
 }
 
 /// One line in the book.
@@ -20,9 +68,9 @@ enum Settings {
     var heads: Int?
     var myShare: Double?
 
-    init(_ said: Said) {
+    init(_ said: Said, created: Date = .now) {
         day = said.day
-        created = .now
+        self.created = created
         kind = said.kind
         amount = said.amount
         title = said.title
@@ -30,6 +78,12 @@ enum Settings {
         people = said.people
         heads = said.heads
         myShare = said.my_share
+    }
+
+    /// Writes the entry again, after a correction or to undo one.
+    func become(_ said: Said) {
+        (day, kind, amount, title, category) = (said.day, said.kind, said.amount, said.title, said.category)
+        (people, heads, myShare) = (said.people, said.heads, said.my_share)
     }
 
     var heard: Heard { Heard(kind: kind, amount: amount, people: people, heads: heads, myShare: myShare) }
@@ -41,8 +95,41 @@ enum Settings {
     }
 }
 
+extension Entry {
+    /// "Dinner ₹1,200, Rahul owes you ₹600"
+    var inWords: String {
+        let e = effect
+        let paise = e.in > 0 ? e.in : e.out > 0 ? e.out : e.spend > 0 ? e.spend : Heard.paise(amount)
+        return ["\(title) \(paise.rupees)", detail].compactMap(\.self).joined(separator: ", ")
+    }
+
+    /// What it means for the people in it.
+    var detail: String? {
+        let debts = effect.debts
+        let names = debts.map(\.name).formatted(.list(type: .and))
+        switch kind {
+        case .spent, .received: return nil
+        case .split:
+            guard let first = debts.first else { return nil }
+            let same = debts.allSatisfy { $0.paise == first.paise }
+            if debts.count == 1 { return "\(first.name) owes you \(first.paise.rupees)" }
+            return same ? "\(names) owe you \(first.paise.rupees) each"
+                : "\(names) owe you \(debts.reduce(0) { $0 + $1.paise }.rupees) in all"
+        case .theyPaid: return "\(names) paid, you owe \(effect.spend.rupees)"
+        case .lent: return "Lent to \(names)"
+        case .borrowed: return "Borrowed from \(names)"
+        case .gotBack: return "\(names) paid you back"
+        case .paidBack: return "Paid back to \(names)"
+        case .owesMe: return "\(names) owes you"
+        case .iOwe: return "You owe \(names)"
+        }
+    }
+}
+
 /// An entry as the server sends and receives it.
 nonisolated struct Said: Codable, Equatable {
+    /// Its place in the book that was sent, so a reply can point at it.
+    var id: String?
     var day: String
     var kind: Kind
     var amount: Double
@@ -64,6 +151,12 @@ enum Day {
         if Calendar.current.isDateInToday(date) { return "Today" }
         if Calendar.current.isDateInYesterday(date) { return "Yesterday" }
         return date.formatted(.dateTime.weekday(.wide).day().month())
+    }
+    /// The day in the middle of a sentence.
+    static func inSentence(_ text: String) -> String {
+        let date = date(text)
+        let near = Calendar.current.isDateInToday(date) || Calendar.current.isDateInYesterday(date)
+        return near ? title(text).lowercased() : title(text)
     }
 }
 
@@ -88,6 +181,11 @@ extension [Entry] {
         }
         return sums.values.filter { $0.paise != 0 }
             .sorted { (abs($0.paise), $1.name) > (abs($1.paise), $0.name) }
+    }
+
+    /// False for a new book, and below zero: nobody has less than nothing, so the book is missing some money.
+    func knowsMoney(_ chosen: Chosen) -> Bool {
+        inHand(opening: chosen.opening ?? 0) >= 0 && (chosen.opening != nil || !isEmpty)
     }
 
     func inHand(opening: Double) -> Int {

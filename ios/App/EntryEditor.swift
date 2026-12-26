@@ -44,8 +44,15 @@ struct EntryEditor: View {
             .navigationTitle("Edit")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done", systemImage: "checkmark") { dismiss() } }
-            .onDisappear { entry.people.removeAll { $0.name.trimmingCharacters(in: .whitespaces).isEmpty } }
+            .onDisappear(perform: tidy)
         }
+    }
+
+    /// A bill that isn't shared any more keeps nobody's part, or the server would still share it.
+    private func tidy() {
+        entry.people.removeAll { $0.name.trimmingCharacters(in: .whitespaces).isEmpty }
+        if !entry.kind.needsPerson { entry.people = [] }
+        if entry.kind != .split, entry.kind != .theyPaid { (entry.heads, entry.myShare) = (nil, nil) }
     }
 
     private var day: Binding<Date> {

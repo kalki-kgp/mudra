@@ -2,21 +2,57 @@ import Foundation
 
 nonisolated enum Reply: Decodable {
     case nothing(heard: String)
-    case logged(heard: String, entries: [Said])
-    case answer(heard: String, text: String, language: String)
+    case done(Done)
+    case answer(heard: String, text: String, language: String, verdict: Verdict?)
 
-    private enum Key: CodingKey { case type, heard, entries, text, language }
+    private enum Key: CodingKey { case type, heard, text, language, verdict }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
         let heard = try c.decode(String.self, forKey: .heard)
         switch try c.decode(String.self, forKey: .type) {
-        case "logged": self = .logged(heard: heard, entries: try c.decode([Said].self, forKey: .entries))
+        case "done": self = .done(try Done(from: decoder))
         case "answer": self = .answer(heard: heard, text: try c.decode(String.self, forKey: .text),
-                                      language: try c.decode(String.self, forKey: .language))
+                                      language: try c.decode(String.self, forKey: .language),
+                                      verdict: try c.decodeIfPresent(Verdict.self, forKey: .verdict))
         default: self = .nothing(heard: heard)
         }
     }
+}
+
+/// What one sentence does to the book. "No, it was 800, and tea 20" does two things.
+nonisolated struct Done: Decodable, Equatable {
+    struct Goal: Decodable, Equatable {
+        /// Rupees to keep each month, 0 for no goal any more.
+        var amount: Double
+        var aim: Aim?
+    }
+
+    var heard: String
+    var added: [Said]
+    /// Entries as they are now, under the ids they had.
+    var changed: [Said]
+    var removed: [String]
+    /// Rupees in hand, counted after all of the above.
+    var hand: Double?
+    var goal: Goal?
+    /// What Mudra still has to know, when the rest was clear.
+    var question: String?
+}
+
+/// The sums behind "can I buy it", in paise, as the server worked them out.
+nonisolated struct Verdict: Decodable, Equatable {
+    var price: Int
+    var inHand: Int
+    var restOfMonth: Int
+    var goal: Int
+    var left: Int
+}
+
+/// One earlier turn, so "no, it was 800" and "when, then?" make sense.
+nonisolated struct Turn: Encodable, Equatable {
+    var said: String
+    var reply: String
 }
 
 enum Words {
@@ -25,7 +61,8 @@ enum Words {
 }
 
 enum Server {
-    enum Failure: Error { case offline, busy, failed }
+    /// usedUp: no more Sarvam credits today. refused: the server will never take this one, so there is no use in sending it again.
+    enum Failure: Error { case offline, busy, usedUp, refused, failed }
 
     private static let base: URL = {
         guard let text = Bundle.main.object(forInfoDictionaryKey: "MudraServer") as? String,
@@ -34,19 +71,14 @@ enum Server {
     }()
 
     private struct Meta: Encodable {
-        struct Settings: Encodable {
-            /// Left out until the person has said it, so there is no advice on a guess.
-            var opening: Double?
-            var goal: Double
-        }
         var today: String
         var entries: [Said]
-        var settings: Settings
+        var settings: Chosen
+        var talk: [Turn]
     }
 
-    static func listen(_ words: Words, day: String, book: [Said], opening: Double, goal: Double) async throws -> Reply {
-        let meta = try JSONEncoder().encode(
-            Meta(today: day, entries: book, settings: .init(opening: opening == 0 ? nil : opening, goal: goal)))
+    static func listen(_ words: Words, day: String, book: [Said], chosen: Chosen, talk: [Turn]) async throws -> Reply {
+        let meta = try JSONEncoder().encode(Meta(today: day, entries: book, settings: chosen, talk: talk))
         let boundary = UUID().uuidString
         var body = Data()
         func part(_ header: String, _ data: Data) {
@@ -84,8 +116,13 @@ enum Server {
         }
         switch (response as? HTTPURLResponse)?.statusCode {
         case 200: return data
-        case 429: throw Failure.busy
-        default: throw Failure.failed
+        case 400: throw Failure.refused
+        default:
+            switch (try? JSONDecoder().decode([String: String].self, from: data))?["error"] {
+            case "used_up_today", "your_share_is_used": throw Failure.usedUp
+            case "slow_down", "busy": throw Failure.busy
+            default: throw Failure.failed
+            }
         }
     }
 }
